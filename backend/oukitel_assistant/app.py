@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator, Callable, Iterable
 from datetime import tzinfo
 from pathlib import Path
@@ -20,6 +21,8 @@ from pydantic import BaseModel, Field
 
 from .alerts import Alert, AlertsEngine, AlertStore, Notifier
 from .alerts import to_json as alert_json
+from .automations import AutomationEngine, AutomationRun, AutomationStore, run_json
+from .automations_api import StationAutomations, automation_routes
 from .clock import Clock
 from .cloud_readings import CloudReadingsPoller
 from .db import open_database
@@ -35,6 +38,7 @@ from .simulated import SITUATIONS, SimulatedStation
 from .snapshot import StationSnapshot, to_json
 from .supervisor import StationSupervisor
 
+_LOGGER = logging.getLogger(__name__)
 
 def create_app(
     *,
@@ -62,7 +66,18 @@ def create_app(
     def broadcast(snapshot: StationSnapshot) -> None:
         send_to_clients({"type": "snapshot", "station": to_json(snapshot)})
 
+    # Alerts go to the in-app channel, the outside channels, and the Automation engines (mains
+    # lost/restored are Automation triggers). Automation runs go to the first two.
     channels = [_InAppNotifier(send_to_clients), *notifiers]
+    alert_channels = [*channels, _AutomationTriggers(supervised)]
+
+    def publish_run(run: AutomationRun) -> None:
+        for channel in channels:
+            if (ran := getattr(channel, "automation_ran", None)) is not None:
+                try:
+                    ran(run)
+                except Exception:  # one broken channel must not stop the others
+                    _LOGGER.exception("notifier failed to deliver automation run")
 
     async def supervise(station: StationRef) -> None:
         if (old := supervised.pop(station.id, None)) is not None:
@@ -77,11 +92,25 @@ def create_app(
             preferences=store.preferences(station.id),
         )
         alerts = AlertsEngine(
-            station.id, clock, app.state.alerts, channels, lambda: settings().preferences(station.id).low_battery_pct
+            station.id, clock, app.state.alerts, alert_channels, lambda: settings().preferences(station.id).low_battery_pct
         )
         recorder = HistoryRecorder(station.id, app.state.history, clock)
-        supervised[station.id] = running = _SupervisedStation(sup, recorder, alerts)
+        automations = AutomationEngine(
+            station.id,
+            clock,
+            app.state.automations,
+            lambda control, value: sup.apply_control(control, value, True),  # confirmed when saved
+            publish_run,
+            local_tz,
+        )
+        supervised[station.id] = running = _SupervisedStation(sup, recorder, alerts, automations)
         await running.start(broadcast)
+
+    def station_automations(station_id: str) -> StationAutomations:
+        sup = supervisor(station_id)
+        return StationAutomations(
+            supervised[station_id].automations, lambda: tuple(c.spec for c in sup.snapshot.controls)
+        )
 
     def supervisor(station_id: str) -> StationSupervisor:
         """The running supervisor of a registered Station; ApiError 404 otherwise."""
@@ -100,6 +129,7 @@ def create_app(
         app.state.settings = SettingsStore(db)
         app.state.history = HistoryStore(db, local_tz)
         app.state.alerts = AlertStore(db)
+        app.state.automations = AutomationStore(db)
         app.state.onboarding = Onboarding(gateway, app.state.settings, supervise)
         for station in app.state.settings.stations():
             await supervise(station)
@@ -183,6 +213,7 @@ def create_app(
 
     app.include_router(settings_routes(settings, station_settings_changed))
     app.include_router(history_routes(clock, lambda station_id: station_id in supervised))
+    app.include_router(automation_routes(lambda: app.state.automations, station_automations))
 
     if demo:
         if not isinstance(gateway, SimulatedStation):
@@ -192,7 +223,8 @@ def create_app(
     @app.websocket("/ws")
     async def live(ws: WebSocket) -> None:
         """Push ``{type: "snapshot", station}`` for every Station on connect and on every change,
-        and ``{type: "alert", alert}`` whenever an Alert is raised or ends."""
+        ``{type: "alert", alert}`` whenever an Alert is raised or ends, and
+        ``{type: "automation-run", run}`` for every Automation run."""
         await ws.accept()
         outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         listeners.append(outbox.put_nowait)
@@ -223,13 +255,20 @@ def create_app(
 
 
 class _SupervisedStation:
-    """Everything that runs for one registered Station: its supervisor and the History recorder
-    and Alerts engine fed by its snapshots. They start and stop together."""
+    """Everything that runs for one registered Station: its supervisor and the History recorder,
+    Alerts engine and Automation engine fed by its snapshots. They start and stop together."""
 
-    def __init__(self, supervisor: StationSupervisor, recorder: HistoryRecorder, alerts: AlertsEngine) -> None:
+    def __init__(
+        self,
+        supervisor: StationSupervisor,
+        recorder: HistoryRecorder,
+        alerts: AlertsEngine,
+        automations: AutomationEngine,
+    ) -> None:
         self.supervisor = supervisor
         self.recorder = recorder
         self.alerts = alerts
+        self.automations = automations
 
     async def start(self, broadcast: Callable[[StationSnapshot], None]) -> None:
         """Wire the snapshot listeners (``broadcast`` first), start everything, and publish the
@@ -239,11 +278,15 @@ class _SupervisedStation:
         sup.subscribe(self.recorder.observe)
         self.recorder.start()
         sup.subscribe(self.alerts.observe)
+        sup.subscribe(self.automations.observe)
         await sup.start()
+        await self.automations.start()
         broadcast(sup.snapshot)
         self.alerts.observe(sup.snapshot)
+        self.automations.observe(sup.snapshot)
 
     async def stop(self) -> None:
+        await self.automations.stop()
         await self.supervisor.stop()
         await self.recorder.stop()
         await self.alerts.stop()
@@ -260,6 +303,23 @@ class _InAppNotifier:
         self._send({"type": "alert", "alert": alert_json(alert)})
 
     alert_ended = alert_raised
+
+    def automation_ran(self, run: AutomationRun) -> None:
+        self._send({"type": "automation-run", "run": run_json(run)})
+
+
+class _AutomationTriggers:
+    """Hands each Station's Alerts to its Automation engine (mains lost/restored triggers)."""
+
+    def __init__(self, supervised: dict[str, _SupervisedStation]) -> None:
+        self._supervised = supervised
+
+    def alert_raised(self, alert: Alert) -> None:
+        if (running := self._supervised.get(alert.station_id)) is not None:
+            running.automations.on_alert(alert)
+
+    def alert_ended(self, alert: Alert) -> None:
+        pass
 
 
 class CloudLogin(BaseModel):

@@ -47,6 +47,7 @@ class Harness:
     clock: FakeClock
     station: SimulatedStation
     _relaunch: Callable[[], TestClient] = field(repr=False)
+    _stop: Callable[[], None] = field(repr=False, default=lambda: None)
 
     def advance(self, seconds: float) -> None:
         """Move the fake Clock forward, letting everything scheduled on it run."""
@@ -107,8 +108,11 @@ class Harness:
         sid = self.station.station_id
         store.save_preferences(sid, replace(store.preferences(sid), **prefs))
 
-    def restart(self) -> None:
-        """Stop the app and start it again on the same database; the Station itself keeps running."""
+    def restart(self, *, after: float = 0) -> None:
+        """Stop the app and start it again on the same database; the Station itself keeps running.
+        ``after``: seconds that pass while the app is down (nothing runs meanwhile)."""
+        self._stop()
+        self.clock.jump(after)
         self.client = self._relaunch()
 
     # ---- onboarding, as the wizard does it --------------------------------
@@ -161,7 +165,7 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
                 return client
 
             stack.callback(stop)
-            harness = Harness(client=launch(), clock=clock, station=station, _relaunch=launch)
+            harness = Harness(client=launch(), clock=clock, station=station, _relaunch=launch, _stop=stop)
             if onboarded:
                 harness.onboard()
             return harness
