@@ -57,6 +57,12 @@ class Harness:
         assert res.status_code == 200, res.text
         return res.json()
 
+    def alerts(self) -> list[dict]:
+        """The Station's recent-Alerts feed, newest first."""
+        res = self.client.get(f"/api/stations/{self.station.station_id}/alerts")
+        assert res.status_code == 200, res.text
+        return res.json()["alerts"]
+
     def live(self) -> WebSocketTestSession:
         return self.client.websocket_connect("/ws")
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -16,6 +16,8 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .alerts import Alert, AlertsEngine, AlertStore, Notifier
+from .alerts import to_json as alert_json
 from .clock import Clock
 from .db import open_database
 from .gateway import StationGateway, StationRef
@@ -34,32 +36,48 @@ def create_app(
     db_path: Path,
     frontend_dist: Path | None = None,
     demo: bool = False,
+    notifiers: Iterable[Notifier] = (),
 ) -> FastAPI:
     """The Stations to supervise come from the Station registry: on startup the app reconnects
     to every registered Station, and onboarding adds new ones while it runs.
 
     ``demo`` means the gateway is the Simulated Station; its situations can then be picked over
-    the API."""
+    the API. Every Alert goes to the in-app channel (``/ws`` and the feed) and to ``notifiers``."""
     supervisors: dict[str, StationSupervisor] = {}
-    listeners: list[Callable[[StationSnapshot], None]] = []
+    alert_engines: dict[str, AlertsEngine] = {}
+    listeners: list[Callable[[dict[str, Any]], None]] = []  # one per WebSocket client
+
+    def send_to_clients(message: dict[str, Any]) -> None:
+        for listener in list(listeners):
+            listener(message)
 
     def broadcast(snapshot: StationSnapshot) -> None:
-        for listener in list(listeners):
-            listener(snapshot)
+        send_to_clients({"type": "snapshot", "station": to_json(snapshot)})
+
+    channels = [_InAppNotifier(send_to_clients), *notifiers]
 
     async def supervise(station: StationRef) -> None:
         if (old := supervisors.pop(station.id, None)) is not None:
             await old.stop()
+        if (old_engine := alert_engines.pop(station.id, None)) is not None:
+            await old_engine.stop()
         sup = StationSupervisor(station, gateway, clock)
+        engine = AlertsEngine(
+            station.id, clock, app.state.alerts, channels, lambda: settings().low_battery_pct(station.id)
+        )
         sup.subscribe(broadcast)
+        sup.subscribe(engine.observe)
         supervisors[station.id] = sup
+        alert_engines[station.id] = engine
         await sup.start()
         broadcast(sup.snapshot)
+        engine.observe(sup.snapshot)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db = open_database(db_path)
         app.state.settings = SettingsStore(db)
+        app.state.alerts = AlertStore(db)
         app.state.onboarding = Onboarding(gateway, app.state.settings, supervise)
         for station in app.state.settings.stations():
             await supervise(station)
@@ -68,6 +86,8 @@ def create_app(
         finally:
             for sup in supervisors.values():
                 await sup.stop()
+            for engine in alert_engines.values():
+                await engine.stop()
             db.close()
 
     app = FastAPI(title="Oukitel Assistant", lifespan=lifespan)
@@ -113,6 +133,14 @@ def create_app(
             raise HTTPException(status_code=404, detail="Unknown Station")
         return to_json(sup.snapshot)
 
+    @app.get("/api/stations/{station_id}/alerts")
+    def station_alerts(station_id: str) -> dict[str, Any]:
+        """The Station's recent Alerts, newest first."""
+        if station_id not in supervisors:
+            raise HTTPException(status_code=404, detail="Unknown Station")
+        store: AlertStore = app.state.alerts
+        return {"alerts": [alert_json(a) for a in store.recent(station_id)]}
+
     if demo:
         if not isinstance(gateway, SimulatedStation):
             raise TypeError("demo mode runs against the Simulated Station")
@@ -120,17 +148,17 @@ def create_app(
 
     @app.websocket("/ws")
     async def live(ws: WebSocket) -> None:
-        """Push ``{type: "snapshot", station}`` for every Station on connect and on every change."""
+        """Push ``{type: "snapshot", station}`` for every Station on connect and on every change,
+        and ``{type: "alert", alert}`` whenever an Alert is raised or ends."""
         await ws.accept()
-        outbox: asyncio.Queue[StationSnapshot] = asyncio.Queue()
+        outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         listeners.append(outbox.put_nowait)
         for sup in supervisors.values():
-            outbox.put_nowait(sup.snapshot)
+            outbox.put_nowait({"type": "snapshot", "station": to_json(sup.snapshot)})
 
         async def send() -> None:
             while True:
-                snapshot = await outbox.get()
-                await ws.send_json({"type": "snapshot", "station": to_json(snapshot)})
+                await ws.send_json(await outbox.get())
 
         async def until_disconnect() -> None:
             with contextlib.suppress(WebSocketDisconnect):
@@ -152,6 +180,19 @@ def create_app(
 
 
 T = TypeVar("T")
+
+
+class _InAppNotifier:
+    """The in-app channel: Alerts go to every WebSocket client (the feed is the AlertStore)."""
+
+    def __init__(self, send: Callable[[dict[str, Any]], None]) -> None:
+        self._send = send
+
+    def alert_raised(self, alert: Alert) -> None:
+        self._send({"type": "alert", "alert": alert_json(alert)})
+
+    def alert_ended(self, alert: Alert) -> None:
+        self._send({"type": "alert", "alert": alert_json(alert)})
 
 
 class CloudLogin(BaseModel):

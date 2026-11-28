@@ -1,15 +1,18 @@
-"""Settings store: the Cloud Account and the Station registry, in the local SQLite database.
+"""Settings store: the Cloud Account, the Station registry and per-Station preferences, in the
+local SQLite database.
 
 Credentials never leave this machine except to log in to the vendor cloud.
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass
 
 from .gateway import StationRef
 from .models import model_name
+from .snapshot import DEFAULT_LOW_BATTERY_PCT
 
 
 @dataclass(frozen=True)
@@ -54,4 +57,26 @@ class SettingsStore:
             self._db.execute(
                 "INSERT OR REPLACE INTO cloud_account (id, region, email, password) VALUES (1, ?, ?, ?)",
                 (account.region, account.email, account.password),
+            )
+
+    # ---- per-Station preferences -----------------------------------------
+    def low_battery_pct(self, station_id: str) -> float:
+        """Battery % below which a Station on battery raises the low-battery Alert."""
+        value = self._preference(station_id, "low_battery_pct")
+        return float(value) if isinstance(value, (int, float)) else DEFAULT_LOW_BATTERY_PCT
+
+    def set_low_battery_pct(self, station_id: str, pct: float) -> None:
+        self._set_preference(station_id, "low_battery_pct", pct)
+
+    def _preference(self, station_id: str, name: str) -> object:
+        row = self._db.execute(
+            "SELECT value FROM station_preferences WHERE station_id = ? AND name = ?", (station_id, name)
+        ).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def _set_preference(self, station_id: str, name: str, value: object) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO station_preferences (station_id, name, value) VALUES (?, ?, ?)",
+                (station_id, name, json.dumps(value)),
             )

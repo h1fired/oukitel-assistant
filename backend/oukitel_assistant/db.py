@@ -29,6 +29,26 @@ MIGRATIONS: list[str] = [
         mac TEXT NOT NULL
     );
     """,
+    # 2. Alerts (ticket #6): the recent-Alerts feed, and per-Station preferences (name -> JSON
+    #    value; the low-battery threshold is the first, the settings panel writes it).
+    """
+    CREATE TABLE alerts (
+        id INTEGER PRIMARY KEY,
+        station_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        at REAL NOT NULL,
+        active INTEGER NOT NULL,
+        ended_at REAL
+    );
+    CREATE INDEX alerts_by_station ON alerts (station_id, at);
+    CREATE TABLE station_preferences (
+        station_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        value TEXT NOT NULL,
+        PRIMARY KEY (station_id, name)
+    );
+    """,
 ]
 
 
