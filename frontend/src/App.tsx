@@ -1,3 +1,5 @@
+import { AlertBanner } from "./components/AlertBanner";
+import { AlertFeed } from "./components/AlertFeed";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { DemoBar } from "./components/DemoBar";
@@ -9,7 +11,9 @@ import { StationSettings } from "./components/StationSettings";
 import { StatusPill } from "./components/StatusPill";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { copy } from "./copy";
-import { fmtW } from "./format";
+import { fmtKWh, fmtW } from "./format";
+import { HistoryCard } from "./history/HistoryCard";
+import { useHistory } from "./history/useHistory";
 import { useControls } from "./station/useControls";
 import { useStation } from "./station/useStation";
 import { isLive, toneOf } from "./station/view";
@@ -19,8 +23,10 @@ import { useNow } from "./useNow";
 
 /** The main screen (prototype Variant A, "Power flow"). */
 export function App() {
-  const { station, link } = useStation();
+  const { station, link, alerts } = useStation();
   const [theme, toggleTheme] = useTheme();
+  const history = useHistory(station?.id);
+  const today = history.week?.at(-1);
   const now = useNow();
   const vertical = useMedia("(max-width: 720px)");
   const live = isLive(link, station);
@@ -45,6 +51,7 @@ export function App() {
       </header>
 
       <ConnectionBanner link={link} station={station} now={now} />
+      <AlertBanner alerts={alerts} now={now} />
 
       <section className={`card hero tone-${tone}`}>
         {station ? (
@@ -57,6 +64,8 @@ export function App() {
       <section className="stats">
         <StatTile label={copy.input} value={station ? watts(station.inputW) : "–"} tone="in" />
         <StatTile label={copy.output} value={station ? watts(station.outputW) : "–"} tone="out" />
+        <StatTile label={copy.inToday} value={fmtKWh(today?.inKWh)} />
+        <StatTile label={copy.outToday} value={fmtKWh(today?.outKWh)} />
       </section>
 
       {station && station.ports.length > 0 && (
@@ -80,7 +89,11 @@ export function App() {
         </>
       )}
 
+      {station && <HistoryCard data={history} theme={theme} />}
+
       {station && <StationSettings station={station} enabled={live} busy={controls.busy} onChange={controls.change} />}
+
+      {station && <AlertFeed alerts={alerts} now={now} />}
 
       {controls.asking && <ConfirmDialog request={controls.asking} onConfirm={controls.confirm} onCancel={controls.cancel} />}
       <FeedbackToast feedback={controls.feedback} onDismiss={controls.dismiss} />

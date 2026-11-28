@@ -89,11 +89,62 @@ export interface StationSnapshot {
   controls: Record<string, Control>;
 }
 
-/** Messages the server pushes over `/ws`. Alerts join this union later. */
-export type ServerMessage = { type: "snapshot"; station: StationSnapshot };
+export type AlertKind = "mains-lost" | "mains-restored" | "low-battery" | "station-offline" | "battery-full";
+
+export type Severity = "info" | "warning" | "critical";
+
+/** A noteworthy change in a Station's situation (`backend/oukitel_assistant/alerts.py`). */
+export interface Alert {
+  id: number;
+  stationId: string;
+  kind: AlertKind;
+  severity: Severity;
+  /** ms since epoch when it was raised. */
+  at: number;
+  /** The situation it reports is still going on (shown in the banner). */
+  active: boolean;
+  /** ms since epoch when an active Alert's situation ended. */
+  endedAt: number | null;
+}
+
+/** Messages the server pushes over `/ws`. An Alert is sent when raised and again when it ends. */
+export type ServerMessage = { type: "snapshot"; station: StationSnapshot } | { type: "alert"; alert: Alert };
 
 /** `GET /api/demo` (demo mode only; 404 otherwise). */
 export interface DemoState {
   situation: string | null;
   situations: string[];
+}
+
+/**
+ * `GET /api/stations/{id}/history?range=24h`: aligned series, one entry per sample.
+ * Times are seconds since epoch (sample start); `null` marks a gap where the Station was not online.
+ */
+export interface History {
+  /** Seconds per sample: 10 (raw samples) or 60 (1-minute means). */
+  step: number;
+  from: number;
+  to: number;
+  t: number[];
+  /** W */
+  input: (number | null)[];
+  /** W */
+  output: (number | null)[];
+  /** % */
+  battery: (number | null)[];
+}
+
+/** Energy of one local calendar day; `null` when nothing was recorded that day. */
+export interface EnergyDay {
+  /** YYYY-MM-DD, local */
+  day: string;
+  inKWh: number | null;
+  outKWh: number | null;
+  /** kWh per Port id. */
+  ports: Record<string, number>;
+}
+
+/** `GET /api/stations/{id}/energy?days=7`: oldest first, ending today. */
+export interface EnergyDays {
+  days: EnergyDay[];
 }

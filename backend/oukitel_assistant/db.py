@@ -36,6 +36,48 @@ MIGRATIONS: list[str] = [
         cloud_readings INTEGER NOT NULL DEFAULT 1
     );
     """,
+    # 3. Alerts (ticket #6): the recent-Alerts feed, and the low-battery threshold preference.
+    """
+    CREATE TABLE alerts (
+        id INTEGER PRIMARY KEY,
+        station_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        at REAL NOT NULL,
+        active INTEGER NOT NULL,
+        ended_at REAL
+    );
+    CREATE INDEX alerts_by_station ON alerts (station_id, at);
+    ALTER TABLE station_preferences ADD COLUMN low_battery_pct REAL NOT NULL DEFAULT 20;
+    """,
+    # 4. History store: 10-second raw samples, 1-minute aggregates, daily Energy (kWh = wh / 1000).
+    #    IF NOT EXISTS so it can be renumbered when merged next to another ticket's migration.
+    """
+    CREATE TABLE IF NOT EXISTS history_raw (
+        station_id TEXT NOT NULL,
+        t INTEGER NOT NULL,
+        input_w REAL NOT NULL,
+        output_w REAL NOT NULL,
+        battery REAL NOT NULL,
+        PRIMARY KEY (station_id, t)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS history_minute (
+        station_id TEXT NOT NULL,
+        t INTEGER NOT NULL,
+        online_s REAL NOT NULL,
+        input_ws REAL NOT NULL,
+        output_ws REAL NOT NULL,
+        battery_s REAL NOT NULL,
+        PRIMARY KEY (station_id, t)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS energy_daily (
+        station_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        wh REAL NOT NULL,
+        PRIMARY KEY (station_id, day, channel)
+    ) WITHOUT ROWID;
+    """,
 ]
 
 
@@ -43,6 +85,7 @@ def open_database(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")  # the safe pairing with WAL; History writes every 10 s
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     for number, script in enumerate(MIGRATIONS[version:], start=version + 1):
         with conn:

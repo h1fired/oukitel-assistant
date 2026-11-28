@@ -1,5 +1,5 @@
 // All user-facing text lives here, so the UI can be translated later.
-import type { PortKind, ReconnectPhase, Status } from "./station/types";
+import type { AlertKind, PortKind, ReconnectPhase, Status } from "./station/types";
 
 export const copy = {
   appName: "Oukitel Assistant",
@@ -74,6 +74,19 @@ export const copy = {
     idle: "Idle",
   } satisfies Record<Status, string>,
   stationOffline: "Station offline",
+  alerts: {
+    title: "Recent alerts",
+    none: "No alerts yet.",
+    kind: {
+      "mains-lost": "Mains power lost",
+      "mains-restored": "Mains power restored",
+      "low-battery": "Battery low",
+      "station-offline": "Station not reporting",
+      "battery-full": "Battery full",
+    } satisfies Record<AlertKind, string>,
+    since: (time: string) => `since ${time}`,
+    ended: (time: string) => `ended ${time}`,
+  },
   connection: {
     pill: {
       connecting: "Connecting to Station…",
@@ -187,6 +200,23 @@ export const copy = {
       offline: "Station off the network",
       relogin: "Key rejected (sign in again)",
     } as Record<string, string>,
+  },
+  inToday: "In today",
+  outToday: "Out today",
+  history: {
+    title: "History",
+    range: "Range",
+    day: "24 h",
+    week: "7 days",
+    input: "Input",
+    output: "Output",
+    battery: "Battery",
+    empty: "No History yet. It fills in while the Station is online.",
+    loading: "Loading History…",
+    failed: "Couldn't load History. Retrying…",
+    weekLabel: "Daily Energy, last 7 days",
+    today: "Today",
+    noData: "no data",
   },
   theme: {
     toLight: "Switch to light theme",
