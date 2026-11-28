@@ -89,8 +89,26 @@ export interface StationSnapshot {
   controls: Record<string, Control>;
 }
 
-/** Messages the server pushes over `/ws`. Alerts join this union later. */
-export type ServerMessage = { type: "snapshot"; station: StationSnapshot };
+export type AlertKind = "mains-lost" | "mains-restored" | "low-battery" | "station-offline" | "battery-full";
+
+export type Severity = "info" | "warning" | "critical";
+
+/** A noteworthy change in a Station's situation (`backend/oukitel_assistant/alerts.py`). */
+export interface Alert {
+  id: number;
+  stationId: string;
+  kind: AlertKind;
+  severity: Severity;
+  /** ms since epoch when it was raised. */
+  at: number;
+  /** The situation it reports is still going on (shown in the banner). */
+  active: boolean;
+  /** ms since epoch when an active Alert's situation ended. */
+  endedAt: number | null;
+}
+
+/** Messages the server pushes over `/ws`. An Alert is sent when raised and again when it ends. */
+export type ServerMessage = { type: "snapshot"; station: StationSnapshot } | { type: "alert"; alert: Alert };
 
 /** `GET /api/demo` (demo mode only; 404 otherwise). */
 export interface DemoState {

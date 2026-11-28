@@ -114,6 +114,29 @@
   .ports { grid-template-columns: repeat(2, 1fr); }
 }
 
+/* Alerts: banner for the active ones, feed of recent ones. Severity sets --tone. */
+.sev-critical { --tone: var(--low); }
+.sev-warning { --tone: var(--battery); }
+.sev-info { --tone: var(--in); }
+.banners { display: grid; gap: 8px; }
+.banner {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  padding: 12px 16px; border-radius: 14px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent); color: var(--tone);
+}
+.banner span { opacity: 0.85; font-size: 13px; }
+.feed { display: grid; gap: 10px; }
+.feed-none { margin: 0; color: var(--muted); font-size: 14px; }
+.feed-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.feed-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); min-width: 0; }
+.feed-list li:last-child { border-bottom: 0; }
+.feed-list .dot { flex: none; box-shadow: none; }
+.feed-list li.active .dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 25%, transparent); }
+.feed-title { flex: 1; min-width: 0; }
+.feed-list li.active .feed-title { color: var(--tone); font-weight: 600; }
+.feed-time { display: grid; justify-items: end; font-size: 13px; white-space: nowrap; }
+.feed-meta { color: var(--muted); font-size: 12px; }
+
 /* Controls: switches, segmented choices, Station settings, confirmation modal, feedback toast */
 .toggle {
   width: 44px; height: 26px; border-radius: 999px; border: 0; padding: 3px; flex-shrink: 0;

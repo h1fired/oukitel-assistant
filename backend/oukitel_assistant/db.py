@@ -36,7 +36,21 @@ MIGRATIONS: list[str] = [
         cloud_readings INTEGER NOT NULL DEFAULT 1
     );
     """,
-    # 3. History store: 10-second raw samples, 1-minute aggregates, daily Energy (kWh = wh / 1000).
+    # 3. Alerts (ticket #6): the recent-Alerts feed, and the low-battery threshold preference.
+    """
+    CREATE TABLE alerts (
+        id INTEGER PRIMARY KEY,
+        station_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        at REAL NOT NULL,
+        active INTEGER NOT NULL,
+        ended_at REAL
+    );
+    CREATE INDEX alerts_by_station ON alerts (station_id, at);
+    ALTER TABLE station_preferences ADD COLUMN low_battery_pct REAL NOT NULL DEFAULT 20;
+    """,
+    # 4. History store: 10-second raw samples, 1-minute aggregates, daily Energy (kWh = wh / 1000).
     #    IF NOT EXISTS so it can be renumbered when merged next to another ticket's migration.
     """
     CREATE TABLE IF NOT EXISTS history_raw (

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
@@ -25,6 +25,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 
+from oukitel_assistant.alerts import Notifier
 from oukitel_assistant.app import create_app
 from oukitel_assistant.clock import FakeClock
 from oukitel_assistant.simulated import SimulatedStation
@@ -67,6 +68,12 @@ class Harness:
         res = self.client.get(f"/api/stations/{self.station.station_id}")
         assert res.status_code == 200, res.text
         return res.json()
+
+    def alerts(self) -> list[dict]:
+        """The Station's recent-Alerts feed, newest first."""
+        res = self.client.get(f"/api/stations/{self.station.station_id}/alerts")
+        assert res.status_code == 200, res.text
+        return res.json()["alerts"]
 
     def control(self, control: str, value: Any, **extra: Any):
         """Change a Control, as the dashboard does (``confirmed=True`` for a Guarded Control)."""
@@ -121,6 +128,7 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
             onboarded: bool = True,
             demo: bool = False,
             local_tz: tzinfo = LOCAL_TZ,
+            notifiers: Sequence[Notifier] = (),
             **station_state: Any,
         ) -> Harness:
             clock = FakeClock(START)
@@ -140,6 +148,7 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
                     frontend_dist=frontend_dist,
                     demo=demo,
                     local_tz=local_tz,
+                    notifiers=notifiers,
                 )
                 run = ExitStack()
                 client = run.enter_context(TestClient(app))
@@ -177,6 +186,15 @@ def next_snapshot(ws: WebSocketTestSession, where: Callable[[dict], bool] = lamb
         if msg["type"] == "snapshot" and where(msg["station"]):
             return msg["station"]
     raise AssertionError("no matching snapshot in 50 messages")
+
+
+def next_alert(ws: WebSocketTestSession, where: Callable[[dict], bool] = lambda a: True) -> dict:
+    """Read WebSocket messages until an Alert matching `where` arrives (bounded)."""
+    for _ in range(100):
+        msg = receive_json(ws)
+        if msg["type"] == "alert" and where(msg["alert"]):
+            return msg["alert"]
+    raise AssertionError("no matching alert in 100 messages")
 
 
 def online(s: dict) -> bool:

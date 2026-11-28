@@ -1,5 +1,5 @@
 // REST calls to the backend (`backend/oukitel_assistant/app.py`). Live data goes over /ws instead.
-import type { DemoState, EnergyDays, History } from "./station/types";
+import type { Alert, DemoState, EnergyDays, History } from "./station/types";
 
 export type Region = "EU" | "US" | "CN";
 
@@ -70,6 +70,8 @@ export const api = {
   history: (stationId: string, range = "24h") =>
     call<History>(`/api/stations/${encodeURIComponent(stationId)}/history?range=${range}`),
   energy: (stationId: string, days = 7) => call<EnergyDays>(`/api/stations/${encodeURIComponent(stationId)}/energy?days=${days}`),
+  /** Recent Alerts, newest first. */
+  alerts: (stationId: string) => call<{ alerts: Alert[] }>(`/api/stations/${encodeURIComponent(stationId)}/alerts`),
   /** New Cloud Account credentials, checked by logging in; the Station retries with them at once. */
   updateCloudAccount: (body: { region: Region; email: string; password: string }) =>
     call<{ cloudAccount: { region: Region; email: string } }>("/api/settings/cloud-account", { method: "PUT", body }),

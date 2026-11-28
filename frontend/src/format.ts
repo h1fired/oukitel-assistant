@@ -20,3 +20,11 @@ export function fmtAgo(ms: number, now = Date.now()): string {
 
 /** "1.24 kWh"; "–" when unknown. */
 export const fmtKWh = (kwh: number | null | undefined) => (kwh == null ? "–" : `${kwh.toFixed(2)} kWh`);
+
+/** Local time of day ("14:05"), with the date in front when it is not today ("27 Nov 14:05"). */
+export function fmtClock(ms: number, now = Date.now()): string {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === new Date(now).toDateString()) return time;
+  return `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+}

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from .gateway import StationRef
 from .models import model_name
+from .snapshot import DEFAULT_LOW_BATTERY_PCT
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class CloudAccount:
 @dataclass(frozen=True)
 class StationPreferences:
     cloud_readings: bool = True  # fetch the cloud-only Readings (temperature, output voltage)
+    low_battery_pct: float = DEFAULT_LOW_BATTERY_PCT  # below this on battery: the low-battery Alert
 
 
 class SettingsStore:
@@ -64,18 +66,21 @@ class SettingsStore:
     def preferences(self, station_id: str) -> StationPreferences:
         """The Station's preferences; the defaults until any are saved."""
         row = self._db.execute(
-            "SELECT cloud_readings FROM station_preferences WHERE station_id = ?", (station_id,)
+            "SELECT cloud_readings, low_battery_pct FROM station_preferences WHERE station_id = ?", (station_id,)
         ).fetchone()
-        return StationPreferences(cloud_readings=bool(row[0])) if row else StationPreferences()
+        if not row:
+            return StationPreferences()
+        return StationPreferences(cloud_readings=bool(row[0]), low_battery_pct=row[1])
 
     def save_preferences(self, station_id: str, prefs: StationPreferences) -> None:
         with self._db:
             self._db.execute(
                 """
-                INSERT INTO station_preferences (station_id, cloud_readings) VALUES (?, ?)
-                ON CONFLICT (station_id) DO UPDATE SET cloud_readings = excluded.cloud_readings
+                INSERT INTO station_preferences (station_id, cloud_readings, low_battery_pct) VALUES (?, ?, ?)
+                ON CONFLICT (station_id) DO UPDATE SET
+                    cloud_readings = excluded.cloud_readings, low_battery_pct = excluded.low_battery_pct
                 """,
-                (station_id, int(prefs.cloud_readings)),
+                (station_id, int(prefs.cloud_readings), prefs.low_battery_pct),
             )
 
     def cloud_account(self) -> CloudAccount | None:
@@ -88,3 +93,4 @@ class SettingsStore:
                 "INSERT OR REPLACE INTO cloud_account (id, region, email, password) VALUES (1, ?, ?, ?)",
                 (account.region, account.email, account.password),
             )
+

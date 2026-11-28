@@ -1,5 +1,5 @@
 // All user-facing text lives here, so the UI can be translated later.
-import type { PortKind, ReconnectPhase, Status } from "./station/types";
+import type { AlertKind, PortKind, ReconnectPhase, Status } from "./station/types";
 
 export const copy = {
   appName: "Oukitel Assistant",
@@ -74,6 +74,19 @@ export const copy = {
     idle: "Idle",
   } satisfies Record<Status, string>,
   stationOffline: "Station offline",
+  alerts: {
+    title: "Recent alerts",
+    none: "No alerts yet.",
+    kind: {
+      "mains-lost": "Mains power lost",
+      "mains-restored": "Mains power restored",
+      "low-battery": "Battery low",
+      "station-offline": "Station not reporting",
+      "battery-full": "Battery full",
+    } satisfies Record<AlertKind, string>,
+    since: (time: string) => `since ${time}`,
+    ended: (time: string) => `ended ${time}`,
+  },
   connection: {
     pill: {
       connecting: "Connecting to Station…",

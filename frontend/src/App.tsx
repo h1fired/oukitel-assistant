@@ -1,3 +1,5 @@
+import { AlertBanner } from "./components/AlertBanner";
+import { AlertFeed } from "./components/AlertFeed";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { DemoBar } from "./components/DemoBar";
@@ -21,7 +23,7 @@ import { useNow } from "./useNow";
 
 /** The main screen (prototype Variant A, "Power flow"). */
 export function App() {
-  const { station, link } = useStation();
+  const { station, link, alerts } = useStation();
   const [theme, toggleTheme] = useTheme();
   const history = useHistory(station?.id);
   const today = history.week?.at(-1);
@@ -49,6 +51,7 @@ export function App() {
       </header>
 
       <ConnectionBanner link={link} station={station} now={now} />
+      <AlertBanner alerts={alerts} now={now} />
 
       <section className={`card hero tone-${tone}`}>
         {station ? (
@@ -89,6 +92,8 @@ export function App() {
       {station && <HistoryCard data={history} theme={theme} />}
 
       {station && <StationSettings station={station} enabled={live} busy={controls.busy} onChange={controls.change} />}
+
+      {station && <AlertFeed alerts={alerts} now={now} />}
 
       {controls.asking && <ConfirmDialog request={controls.asking} onConfirm={controls.confirm} onCancel={controls.cancel} />}
       <FeedbackToast feedback={controls.feedback} onDismiss={controls.dismiss} />
