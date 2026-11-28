@@ -32,3 +32,13 @@ def test_switchable_ports_name_the_control_that_switches_them(start_app):
     assert ports["ac"]["control"] == "acPort"
     assert ports["dc"]["control"] == "dcPort"
     assert "control" not in ports["usb1"]
+
+
+def test_an_unguarded_control_applies_directly(start_app):
+    app = start_app()
+
+    res = app.control("led", "flash")
+
+    assert res.status_code == 200, res.text
+    assert res.json()["confirmed"] is True
+    assert app.snapshot()["controls"]["led"]["value"] == "flash"

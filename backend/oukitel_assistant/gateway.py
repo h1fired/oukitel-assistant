@@ -4,7 +4,7 @@ Everything that leaves the process goes through this interface. Implementations:
 - ``SimulatedStation`` (``simulated.py``): in-memory, scriptable; demo mode and tests.
 - LAN gateway (later): thin glue over the vendored ``oukitel_protocol``.
 
-Later tickets extend it with cloud-only Readings and writes on the link for Controls.
+Later tickets extend it with cloud-only Readings.
 """
 
 from __future__ import annotations
@@ -63,6 +63,17 @@ class StationLink(Protocol):
 
     def readings(self) -> AsyncIterator[Readings]:
         """Telemetry as it arrives. The iterator ends when the link drops."""
+        ...
+
+    async def write(self, tag: int, value: int | bool) -> None:
+        """Send a new value for a writable thing-model tag (bool for BOOL tags, int otherwise).
+
+        Returns once the write is sent, NOT when it is applied: a Station acknowledges writes
+        it then ignores (one without internet access does exactly that). A Station that
+        applies a write reports the new value in its Telemetry; the supervisor confirms
+        Controls that way, so an implementation must not report the value itself (no
+        optimistic echo). Raises StationUnreachableError when the write cannot be sent.
+        """
         ...
 
     async def close(self) -> None: ...

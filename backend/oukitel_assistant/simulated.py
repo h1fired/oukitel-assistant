@@ -7,6 +7,10 @@ situation with ``update`` and make it report right away with ``push_reading``; d
 one of the ready-made ``SITUATIONS`` with ``set_situation``. All methods must be called on the
 event loop the app runs on.
 
+It accepts writes like a real Station: an applied write shows up in a report right away (the
+echo the supervisor confirms Controls by). ``rejects_writes`` makes it acknowledge writes
+without applying them, and so does going silent, like a real Station without internet access.
+
 It also plays the vendor cloud and the home LAN around the Station. The fake Cloud Account
 lists this Station (plus ``other_cloud_stations``, which are nowhere on the LAN) and accepts
 any credentials unless ``cloud_password`` is set. Discovery by MAC finds the Station at
@@ -78,6 +82,7 @@ class SimulatedStation:
         cloud_password: str | None = None,
         other_cloud_stations: tuple[CloudStation, ...] = (),
         discoverable: bool = True,
+        rejects_writes: bool = False,
     ) -> None:
         self.station_id = station_id
         self.cloud_station = CloudStation(id=station_id, name=name, product_key=product_key, key=key, mac=mac)
@@ -85,6 +90,7 @@ class SimulatedStation:
         self.cloud_password = cloud_password
         self.other_cloud_stations = other_cloud_stations
         self.discoverable = discoverable
+        self.rejects_writes = rejects_writes
         self._clock = clock
         self._battery = float(battery)
         self._ac_input_w = float(ac_input_w)
@@ -136,6 +142,7 @@ class SimulatedStation:
         ports_on: Mapping[str, bool] | None = None,
         reported_remaining_min: int | None = None,
         silent: bool | None = None,
+        rejects_writes: bool | None = None,
     ) -> None:
         """Change the situation; it shows up with the next periodic Telemetry.
 
@@ -161,6 +168,8 @@ class SimulatedStation:
             self._reported_remaining_min = reported_remaining_min
         if silent is not None:
             self._silent = silent
+        if rejects_writes is not None:
+            self.rejects_writes = rejects_writes
         self._loads = dict(self._base_loads)
 
     def push_reading(self, **situation: object) -> None:
@@ -181,6 +190,27 @@ class SimulatedStation:
         self.push_reading(**situation, ports_on={p: True for p in SWITCHABLE}, silent=False)
 
     # ---- internals -------------------------------------------------------
+    def _write(self, tag: int, value: int | bool) -> None:
+        """A write arrived on a link. Applied writes are echoed in a report to every link."""
+        if self._silent or self.rejects_writes:
+            return  # acknowledged, but not applied
+        if tag == tags.AC_SWITCH:
+            self._on["ac"] = bool(value)
+        elif tag == tags.DC_SWITCH:
+            self._on["dc"] = bool(value)
+        elif tag == tags.LED_MODE:
+            self._led = int(value)
+        elif tag == tags.AC_CHARGE_LIMIT:
+            self._ac_charge_limit = int(value)
+        elif tag == tags.OUTPUT_FREQUENCY:
+            self._frequency = int(value)
+        elif tag == tags.OUTPUT_VOLTAGE:
+            self._output_volts = int(value)
+        else:
+            return
+        for link in list(self._links):
+            link.deliver(self._telemetry())
+
     def _port_w(self, port: str) -> float:
         return self._loads[port] if self._on.get(port, True) else 0.0
 
@@ -248,12 +278,18 @@ class _SimulatedLink:
         self._station = station
         self._queue: asyncio.Queue[object] = asyncio.Queue()
         self._task: asyncio.Task[None] | None = None
+        self._closed = False
 
     def start_telemetry(self) -> None:
         self._task = asyncio.create_task(self._station._telemetry_loop(self))
 
     def deliver(self, readings: Readings) -> None:
         self._queue.put_nowait(readings)
+
+    async def write(self, tag: int, value: int | bool) -> None:
+        if self._closed:
+            raise StationUnreachableError("the link to the Station is closed")
+        self._station._write(tag, value)
 
     async def readings(self) -> AsyncIterator[Readings]:
         while True:
@@ -263,6 +299,7 @@ class _SimulatedLink:
             yield item  # type: ignore[misc]
 
     async def close(self) -> None:
+        self._closed = True
         if self._task:
             self._task.cancel()
         self._station._forget(self)

@@ -63,6 +63,7 @@ class ControlSpec:
     # cannot be confirmed from its Telemetry.
     reported: bool = True
     ports: tuple[str, ...] = ()  # "switch": the Ports it powers
+    unit: str = ""  # of the UI value, e.g. "Hz"
 
     def raw(self, value: object) -> int | bool | None:
         """The thing-model value for a UI value; None when the Control does not take it."""
@@ -191,12 +192,15 @@ def _controls(manifest: ProductManifest, ports: tuple[PortSpec, ...]) -> tuple[C
             label = switched[0].label if len(switched) == 1 else _GROUP_LABELS.get(switched[0].kind, switched[0].label)
             out.append(ControlSpec(control_id, label, tag, "switch", "off", ports=tuple(p.id for p in switched)))
 
-    def choice(control_id: str, label: str, tag: int, guard: Guard, values: dict[int, object] | None) -> None:
+    def choice(
+        control_id: str, label: str, tag: int, guard: Guard, values: dict[int, object] | None, unit: str = ""
+    ) -> None:
         if not manifest.has_tag(tag):
             return
         raws = sorted(r for r in manifest.enum_options(tag) if values is None or r in values)
         choices = tuple(((values[r] if values is not None else r), r) for r in raws)
-        out.append(ControlSpec(control_id, label, tag, "choice", guard, choices=choices, reported=tag not in cloud_only))
+        reported = tag not in cloud_only
+        out.append(ControlSpec(control_id, label, tag, "choice", guard, choices=choices, reported=reported, unit=unit))
 
     if manifest.has_tag(tags.AC_CHARGE_LIMIT):
         spec = manifest.tag_spec(tags.AC_CHARGE_LIMIT)
@@ -211,10 +215,11 @@ def _controls(manifest: ProductManifest, ports: tuple[PortSpec, ...]) -> tuple[C
                 max=int(spec.get("max") or 100),
                 step=int(spec.get("step") or 1),
                 reported=tags.AC_CHARGE_LIMIT not in cloud_only,
+                unit="%",
             )
         )
-    choice("outputFrequency", "output frequency", tags.OUTPUT_FREQUENCY, "always", _FREQUENCY_HZ)
-    choice("outputVoltage", "output voltage", tags.OUTPUT_VOLTAGE, "always", None)
+    choice("outputFrequency", "output frequency", tags.OUTPUT_FREQUENCY, "always", _FREQUENCY_HZ, "Hz")
+    choice("outputVoltage", "output voltage", tags.OUTPUT_VOLTAGE, "always", None, "V")
     choice("led", "LED light", tags.LED_MODE, "never", _LED_MODES)
     return tuple(out)
 

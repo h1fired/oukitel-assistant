@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .clock import Clock
+from .controls import ControlError
 from .db import open_database
 from .gateway import StationGateway, StationRef
 from .onboarding import Onboarding, OnboardingError
@@ -113,6 +114,24 @@ def create_app(
             raise HTTPException(status_code=404, detail="Unknown Station")
         return to_json(sup.snapshot)
 
+    @app.post("/api/stations/{station_id}/controls")
+    async def change_control(station_id: str, body: ControlChange) -> dict[str, Any]:
+        """Change a Control. A Guarded Control needs ``confirmed: true`` (409 otherwise).
+
+        200 means the Station took the change: ``confirmed`` says whether its Telemetry already
+        shows it (false for settings it reports only to the cloud). Failures come back as
+        ``{detail: {code, message}}``: 409 confirmation-required, 422 unknown-control or
+        invalid-value, 503 station-offline or station-silent, 502 not-applied.
+        """
+        sup = supervisors.get(station_id)
+        if sup is None:
+            raise HTTPException(status_code=404, detail="Unknown Station")
+        try:
+            confirmed = await sup.apply_control(body.control, body.value, body.confirmed)
+        except ControlError as e:
+            raise HTTPException(e.status, detail={"code": e.code, "message": e.message}) from None
+        return {"control": body.control, "value": body.value, "confirmed": confirmed}
+
     if demo:
         if not isinstance(gateway, SimulatedStation):
             raise TypeError("demo mode runs against the Simulated Station")
@@ -164,6 +183,12 @@ class AddStation(BaseModel):
     stationId: str | None = None
     name: str | None = None
     host: str | None = None
+
+
+class ControlChange(BaseModel):
+    control: str
+    value: Any
+    confirmed: bool = False
 
 
 def _station_json(station: StationRef) -> dict[str, Any]:

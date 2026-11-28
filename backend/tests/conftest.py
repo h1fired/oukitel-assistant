@@ -57,6 +57,11 @@ class Harness:
         assert res.status_code == 200, res.text
         return res.json()
 
+    def control(self, control: str, value: Any, **extra: Any):
+        """Change a Control, as the dashboard does (``confirmed=True`` for a Guarded Control)."""
+        body = {"control": control, "value": value, **extra}
+        return self.client.post(f"/api/stations/{self.station.station_id}/controls", json=body)
+
     def live(self) -> WebSocketTestSession:
         return self.client.websocket_connect("/ws")
 
