@@ -9,16 +9,11 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
-from .gateway import StationRef
+from .gateway import CloudAccount, StationRef
 from .models import model_name
 from .snapshot import DEFAULT_LOW_BATTERY_PCT
 
-
-@dataclass(frozen=True)
-class CloudAccount:
-    region: str
-    email: str
-    password: str
+__all__ = ["CloudAccount", "SettingsStore", "StationPreferences"]
 
 
 @dataclass(frozen=True)

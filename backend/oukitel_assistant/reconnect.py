@@ -23,6 +23,7 @@ from typing import Protocol
 
 from .clock import Clock
 from .gateway import (
+    CloudAccount,
     CloudAuthError,
     GatewayError,
     StationGateway,
@@ -31,7 +32,6 @@ from .gateway import (
     StationRef,
     StationUnreachableError,
 )
-from .settings import CloudAccount
 from .snapshot import Reconnect, ReconnectPhase
 
 _LOGGER = logging.getLogger(__name__)
@@ -145,7 +145,7 @@ class Reconnector:
             self._needs_login = True
             return None
         try:
-            key = await self._gateway.fetch_key(account.region, account.email, account.password, station)
+            key = await self._gateway.fetch_key(account, station)
         except CloudAuthError as e:
             _LOGGER.warning("station %s: the Cloud Account rejected the stored login (%s)", station.id, e)
             self._needs_login = True

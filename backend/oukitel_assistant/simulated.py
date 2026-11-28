@@ -31,6 +31,7 @@ from dataclasses import replace
 from . import tags
 from .clock import Clock
 from .gateway import (
+    CloudAccount,
     CloudAuthError,
     CloudStation,
     CloudUnavailableError,
@@ -135,33 +136,32 @@ class SimulatedStation:
         self.update(port_power=port_power or {}, ports_on=ports_on or {})
 
     # ---- Station gateway -------------------------------------------------
-    async def login(self, region: str, email: str, password: str) -> list[CloudStation]:
-        if self.cloud_password is not None and password != self.cloud_password:
+    async def login(self, account: CloudAccount) -> list[CloudStation]:
+        if self.cloud_password is not None and account.password != self.cloud_password:
             raise CloudAuthError("wrong email or password")
-        if self.cloud_email is not None and email != self.cloud_email:
+        if self.cloud_email is not None and account.email != self.cloud_email:
             return []
         self._login_expired = False
         return [self.cloud_station, *self.other_cloud_stations]
 
-    async def cloud_readings(self, region: str, email: str, password: str, station: StationRef) -> Readings:
+    async def cloud_readings(self, account: CloudAccount, station: StationRef) -> Readings:
         self.cloud_fetches += 1
-        if not self.cloud_available:
-            raise CloudUnavailableError("the cloud is not answering")
-        if self._login_expired or (self.cloud_password is not None and password != self.cloud_password):
-            raise CloudAuthError("wrong email or password")
-        if station.id != self.station_id:
-            raise CloudUnavailableError(f"no Station {station.id} on the Cloud Account")
+        self._check_cloud(account, station)
         return {tags.TEMPERATURE: round(self.temp_c), tags.OUTPUT_VOLTAGE: self.output_voltage}
 
-    async def fetch_key(self, region: str, email: str, password: str, station: StationRef) -> str:
+    async def fetch_key(self, account: CloudAccount, station: StationRef) -> str:
         self.key_fetches += 1
+        self._check_cloud(account, station)
+        return self.cloud_station.key
+
+    def _check_cloud(self, account: CloudAccount, station: StationRef) -> None:
+        """Raise what the cloud would for a request about ``station`` with the stored login."""
         if not self.cloud_available:
             raise CloudUnavailableError("the cloud is not answering")
-        if self._login_expired or (self.cloud_password is not None and password != self.cloud_password):
+        if self._login_expired or (self.cloud_password is not None and account.password != self.cloud_password):
             raise CloudAuthError("wrong email or password")
         if station.id != self.station_id:
             raise CloudUnavailableError(f"no Station {station.id} on the Cloud Account")
-        return self.cloud_station.key
 
     async def discover(self, mac: str) -> str | None:
         found = self.reachable and self.discoverable and mac == self.cloud_station.mac

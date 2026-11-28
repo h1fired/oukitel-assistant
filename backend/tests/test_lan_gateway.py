@@ -14,6 +14,7 @@ import pytest
 from fake_lan import AUTH_KEY, MAC, PRODUCT_KEY, TELEMETRY, FakeHome
 
 from oukitel_assistant.gateway import (
+    CloudAccount,
     CloudAuthError,
     CloudStation,
     CloudUnavailableError,
@@ -27,13 +28,6 @@ from oukitel_assistant.tags import AC_SWITCH, DC_SWITCH, LED_MODE, OUTPUT_VOLTAG
 pytestmark = pytest.mark.anyio
 
 
-@pytest.fixture
-def home():
-    home = FakeHome().start()
-    yield home
-    home.stop()
-
-
 def gateway_for(home: FakeHome, **overrides) -> LanGateway:
     options = dict(
         cloud_base_urls=home.cloud_urls(),
@@ -43,6 +37,10 @@ def gateway_for(home: FakeHome, **overrides) -> LanGateway:
         discovery_timeout=0.6,
     )
     return LanGateway(**{**options, **overrides})
+
+
+def account(home: FakeHome, *, password: str | None = None) -> CloudAccount:
+    return CloudAccount(region="EU", email=home.email, password=password or home.password)
 
 
 def station_ref(home: FakeHome, **overrides) -> StationRef:
@@ -60,7 +58,7 @@ def free_port() -> int:
 
 
 async def test_login_lists_the_stations_with_the_key_they_accept(home):
-    stations = await gateway_for(home).login("EU", home.email, home.password)
+    stations = await gateway_for(home).login(account(home))
 
     # the stale key userDeviceList still lists is replaced by the Station's current one
     assert stations == [CloudStation(id=MAC, name="P1000E Plus", product_key=PRODUCT_KEY, key=AUTH_KEY, mac=MAC)]
@@ -68,13 +66,13 @@ async def test_login_lists_the_stations_with_the_key_they_accept(home):
 
 async def test_login_with_a_wrong_password_is_a_cloud_auth_error(home):
     with pytest.raises(CloudAuthError):
-        await gateway_for(home).login("EU", home.email, "wrong")
+        await gateway_for(home).login(account(home, password="wrong"))
 
 
 async def test_login_falls_back_to_the_listed_key_when_the_cloud_has_no_current_one(home):
     home.regenerate_works = False
 
-    [station] = await gateway_for(home).login("EU", home.email, home.password)
+    [station] = await gateway_for(home).login(account(home))
 
     assert station.key == home.listed_key
 
@@ -83,29 +81,29 @@ async def test_an_unreachable_cloud_is_reported_as_unavailable(home):
     closed = gateway_for(home, cloud_base_urls={"EU": "http://127.0.0.1:9"})
 
     with pytest.raises(CloudUnavailableError):
-        await closed.login("EU", home.email, home.password)
+        await closed.login(account(home))
 
 
 async def test_fetch_key_gets_the_key_the_station_currently_accepts(home):
     home.key = "bmV3LWtleS0wMTIzNDU2Nw=="
 
-    assert await gateway_for(home).fetch_key("EU", home.email, home.password, station_ref(home)) == home.key
+    assert await gateway_for(home).fetch_key(account(home), station_ref(home)) == home.key
 
 
 async def test_fetch_key_with_a_wrong_password_is_a_cloud_auth_error(home):
     with pytest.raises(CloudAuthError):
-        await gateway_for(home).fetch_key("EU", home.email, "wrong", station_ref(home))
+        await gateway_for(home).fetch_key(account(home, password="wrong"), station_ref(home))
 
 
 async def test_cloud_readings_are_only_the_cloud_only_tags(home):
-    readings = await gateway_for(home).cloud_readings("EU", home.email, home.password, station_ref(home))
+    readings = await gateway_for(home).cloud_readings(account(home), station_ref(home))
 
     assert readings == {TEMPERATURE: 27, OUTPUT_VOLTAGE: 230}
 
 
 async def test_cloud_readings_with_a_wrong_password_are_a_cloud_auth_error(home):
     with pytest.raises(CloudAuthError):
-        await gateway_for(home).cloud_readings("EU", home.email, "wrong", station_ref(home))
+        await gateway_for(home).cloud_readings(account(home, password="wrong"), station_ref(home))
 
 
 async def test_discover_finds_the_station_by_mac(home):

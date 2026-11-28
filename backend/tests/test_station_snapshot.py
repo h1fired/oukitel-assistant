@@ -16,10 +16,24 @@ def test_the_current_snapshot_is_served_over_rest(start_app):
     assert snap["lastUpdate"] == START * 1000
 
 
-def test_an_unknown_station_is_not_found(start_app):
+@pytest.mark.parametrize(
+    "method, path, body",
+    [
+        ("GET", "/api/stations/nope", None),
+        ("GET", "/api/stations/nope/alerts", None),
+        ("GET", "/api/stations/nope/history", None),
+        ("GET", "/api/stations/nope/energy", None),
+        ("POST", "/api/stations/nope/controls", {"control": "led", "value": "high"}),
+        ("PUT", "/api/settings", {"stations": [{"id": "nope", "name": "Shed"}]}),
+    ],
+)
+def test_an_unknown_station_is_the_same_coded_404_everywhere(start_app, method, path, body):
     app = start_app()
 
-    assert app.client.get("/api/stations/nope").status_code == 404
+    res = app.client.request(method, path, json=body)
+
+    assert res.status_code == 404
+    assert res.json() == {"detail": {"code": "unknown-station", "message": "Unknown Station"}}
 
 
 def ports_of(snap: dict) -> dict[str, dict]:

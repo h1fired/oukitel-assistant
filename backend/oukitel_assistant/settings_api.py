@@ -14,9 +14,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel
 
+from .errors import ApiError, unknown_station
 from .gateway import StationRef
 from .models import model_for
 from .settings import SettingsStore, StationPreferences
@@ -69,7 +70,7 @@ def settings_routes(store: Callable[[], SettingsStore], apply: ApplyStationSetti
         for item in change.stations:
             station = stations.get(item.id)
             if station is None:
-                raise HTTPException(404, detail={"code": "unknown-station", "message": "Unknown Station"})
+                raise unknown_station()
             updates.append(_changed(station, store().preferences(station.id), item))
         for station, prefs in updates:
             store().rename_station(station.id, station.name)
@@ -83,7 +84,7 @@ def settings_routes(store: Callable[[], SettingsStore], apply: ApplyStationSetti
 def _changed(
     station: StationRef, prefs: StationPreferences, item: StationSettingsChange
 ) -> tuple[StationRef, StationPreferences]:
-    """The Station and preferences with ``item`` applied, or HTTPException 422."""
+    """The Station and preferences with ``item`` applied, or ApiError 422."""
     sent = item.model_fields_set
     if item.name is not None:
         name = item.name.strip()
@@ -117,8 +118,8 @@ def _within(value: float, bounds: tuple[float, float]) -> bool:
     return math.isfinite(value) and bounds[0] <= value <= bounds[1]
 
 
-def _invalid(field: str, message: str) -> HTTPException:
-    return HTTPException(422, detail={"code": "invalid-setting", "field": field, "message": message})
+def _invalid(field: str, message: str) -> ApiError:
+    return ApiError(422, "invalid-setting", message, field=field)
 
 
 def _station_json(station: StationRef, prefs: StationPreferences) -> dict[str, Any]:

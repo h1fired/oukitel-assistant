@@ -9,7 +9,25 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol, TypeGuard, get_args
+
+# Where a Cloud Account lives: the vendor cloud has one server per region.
+Region = Literal["EU", "US", "CN"]
+REGIONS: tuple[Region, ...] = get_args(Region)
+
+
+def is_region(value: str) -> TypeGuard[Region]:
+    return value in REGIONS
+
+
+@dataclass(frozen=True)
+class CloudAccount:
+    """The owner's WonderFree login: where it lives and its credentials."""
+
+    region: Region
+    email: str
+    password: str
+
 
 # A batch of Readings as the Station reports them: thing-model tag -> value.
 # Struct tags (e.g. a Port's power and voltage) arrive as nested {subtag: value}.
@@ -82,14 +100,14 @@ class StationLink(Protocol):
 
 
 class StationGateway(Protocol):
-    async def login(self, region: str, email: str, password: str) -> list[CloudStation]:
+    async def login(self, account: CloudAccount) -> list[CloudStation]:
         """Log in to the Cloud Account; returns the Stations bound to it.
 
-        ``region`` is "EU", "US" or "CN". Raises CloudAuthError or CloudUnavailableError.
+        Raises CloudAuthError or CloudUnavailableError.
         """
         ...
 
-    async def cloud_readings(self, region: str, email: str, password: str, station: StationRef) -> Readings:
+    async def cloud_readings(self, account: CloudAccount, station: StationRef) -> Readings:
         """Fetch the Readings ``station`` reports only to the vendor cloud (its cloud shadow).
 
         Returns just the cloud-only tags (temperature, the output-voltage setting) the cloud has.
@@ -97,7 +115,7 @@ class StationGateway(Protocol):
         """
         ...
 
-    async def fetch_key(self, region: str, email: str, password: str, station: StationRef) -> str:
+    async def fetch_key(self, account: CloudAccount, station: StationRef) -> str:
         """Log in to the Cloud Account and get ``station``'s current key from the cloud.
 
         Raises CloudAuthError or CloudUnavailableError.

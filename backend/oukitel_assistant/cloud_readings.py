@@ -13,9 +13,8 @@ import logging
 from collections.abc import Callable
 
 from .clock import Clock
-from .gateway import GatewayError, Readings, StationGateway, StationRef
+from .gateway import CloudAccount, GatewayError, Readings, StationGateway, StationRef
 from .models import model_for
-from .settings import CloudAccount
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,7 +53,7 @@ class CloudReadingsPoller:
         if account is None:
             return None
         try:
-            shadow = await self._gateway.cloud_readings(account.region, account.email, account.password, station)
+            shadow = await self._gateway.cloud_readings(account, station)
         except GatewayError as e:
             _LOGGER.warning("cloud-only Readings for station %s: %s", station.id, e)
             return None

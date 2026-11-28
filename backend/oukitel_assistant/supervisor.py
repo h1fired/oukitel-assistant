@@ -21,7 +21,8 @@ from dataclasses import replace
 
 from .clock import Clock
 from .cloud_readings import CloudReadingsPoller
-from .controls import ControlError, plan
+from .controls import plan
+from .errors import ApiError
 from .gateway import GatewayError, StationGateway, StationLink, StationRef
 from .models import model_for
 from .reconnect import Reconnector, StationRegistry
@@ -161,15 +162,15 @@ class StationSupervisor:
         Writes are acknowledged even when a Station ignores them, so a change counts as applied
         only once the Station's Telemetry reports the new value (within CONFIRM_TIMEOUT_S).
         A setting the Station reports only to the cloud cannot be confirmed that way: it is sent,
-        shown as set, and False is returned. Raises ControlError when the change was refused,
+        shown as set, and False is returned. Raises ApiError when the change was refused,
         could not be sent, or was not applied.
         """
         write = plan(self._snapshot, control_id, value, confirmed)
         link = self._link
         if link is None or self._latest.connection == "offline":
-            raise ControlError(503, "station-offline", "The Station is offline, so the change can't be sent.")
+            raise ApiError(503, "station-offline", "The Station is offline, so the change can't be sent.")
         if self._latest.connection == "stale":
-            raise ControlError(
+            raise ApiError(
                 503,
                 "station-silent",
                 "The Station isn't sending Telemetry, so it can't apply or confirm changes. "
@@ -190,7 +191,7 @@ class StationSupervisor:
             await asyncio.wait({outcome, timeout}, return_when=asyncio.FIRST_COMPLETED)
             timeout.cancel()
             if not (outcome.done() and outcome.result()):
-                raise ControlError(
+                raise ApiError(
                     502,
                     "not-applied",
                     f"The Station didn't apply the change to the {write.spec.label}: "
@@ -207,7 +208,7 @@ class StationSupervisor:
             await link.write(tag, raw)
         except GatewayError:
             _LOGGER.warning("write to station %s failed", self._station.id, exc_info=True)
-            raise ControlError(503, "station-offline", "The change couldn't be sent to the Station.") from None
+            raise ApiError(503, "station-offline", "The change couldn't be sent to the Station.") from None
 
     def _settle_pending(self, latest: LatestReadings) -> None:
         """Confirm the Controls whose new value the Station now reports; fail them if it went away."""

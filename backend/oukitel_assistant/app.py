@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from datetime import tzinfo
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -21,12 +22,12 @@ from .alerts import Alert, AlertsEngine, AlertStore, Notifier
 from .alerts import to_json as alert_json
 from .clock import Clock
 from .cloud_readings import CloudReadingsPoller
-from .controls import ControlError
 from .db import open_database
-from .gateway import StationGateway, StationRef
+from .errors import ApiError, unknown_station
+from .gateway import REGIONS, CloudAccount, StationGateway, StationRef, is_region
 from .history import HistoryRecorder, HistoryStore
 from .history_api import history_routes
-from .onboarding import Onboarding, OnboardingError
+from .onboarding import Onboarding
 from .models import model_name
 from .settings import SettingsStore, StationPreferences
 from .settings_api import settings_routes
@@ -51,9 +52,7 @@ def create_app(
     ``demo`` means the gateway is the Simulated Station; its situations can then be picked over
     the API. Every Alert goes to the in-app channel (``/ws`` and the feed) and to ``notifiers``.
     ``local_tz`` is where History's days begin (None: this computer's time zone)."""
-    supervisors: dict[str, StationSupervisor] = {}
-    alert_engines: dict[str, AlertsEngine] = {}
-    recorders: dict[str, HistoryRecorder] = {}
+    supervised: dict[str, _SupervisedStation] = {}
     listeners: list[Callable[[dict[str, Any]], None]] = []  # one per WebSocket client
 
     def send_to_clients(message: dict[str, Any]) -> None:
@@ -66,12 +65,8 @@ def create_app(
     channels = [_InAppNotifier(send_to_clients), *notifiers]
 
     async def supervise(station: StationRef) -> None:
-        if (old := supervisors.pop(station.id, None)) is not None:
+        if (old := supervised.pop(station.id, None)) is not None:
             await old.stop()
-        if (old_recorder := recorders.pop(station.id, None)) is not None:
-            await old_recorder.stop()
-        if (old_engine := alert_engines.pop(station.id, None)) is not None:
-            await old_engine.stop()
         store: SettingsStore = app.state.settings
         sup = StationSupervisor(
             station,
@@ -81,24 +76,23 @@ def create_app(
             cloud=CloudReadingsPoller(gateway, clock, store.cloud_account),
             preferences=store.preferences(station.id),
         )
-        engine = AlertsEngine(
+        alerts = AlertsEngine(
             station.id, clock, app.state.alerts, channels, lambda: settings().preferences(station.id).low_battery_pct
         )
-        sup.subscribe(broadcast)
-        recorder = recorders[station.id] = HistoryRecorder(station.id, app.state.history, clock)
-        sup.subscribe(recorder.observe)
-        recorder.start()
-        sup.subscribe(engine.observe)
-        supervisors[station.id] = sup
-        alert_engines[station.id] = engine
-        await sup.start()
-        broadcast(sup.snapshot)
-        engine.observe(sup.snapshot)
+        recorder = HistoryRecorder(station.id, app.state.history, clock)
+        supervised[station.id] = running = _SupervisedStation(sup, recorder, alerts)
+        await running.start(broadcast)
+
+    def supervisor(station_id: str) -> StationSupervisor:
+        """The running supervisor of a registered Station; ApiError 404 otherwise."""
+        if (running := supervised.get(station_id)) is None:
+            raise unknown_station()
+        return running.supervisor
 
     async def station_settings_changed(station: StationRef, prefs: StationPreferences) -> None:
-        if (sup := supervisors.get(station.id)) is not None:
-            sup.rename(station.name)
-            sup.set_preferences(prefs)
+        if (running := supervised.get(station.id)) is not None:
+            running.supervisor.rename(station.name)
+            running.supervisor.set_preferences(prefs)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -112,15 +106,16 @@ def create_app(
         try:
             yield
         finally:
-            for sup in supervisors.values():
-                await sup.stop()
-            for recorder in recorders.values():
-                await recorder.stop()
-            for engine in alert_engines.values():
-                await engine.stop()
+            for running in supervised.values():
+                await running.stop()
             db.close()
 
     app = FastAPI(title="Oukitel Assistant", lifespan=lifespan)
+
+    @app.exception_handler(ApiError)
+    async def refused(request: Request, e: ApiError) -> JSONResponse:
+        """Every refusal has one shape: ``{detail: {code, message, ...}}`` with its status."""
+        return JSONResponse(status_code=e.status, content={"detail": e.detail})
 
     def settings() -> SettingsStore:
         return app.state.settings
@@ -135,24 +130,18 @@ def create_app(
             "stations": [_station_json(s) for s in stations],
         }
 
-    async def onboarding_step(step: Awaitable[T]) -> T:
-        try:
-            return await step
-        except OnboardingError as e:
-            raise HTTPException(e.status, detail={"code": e.code, "message": e.message}) from None
-
     @app.post("/api/onboarding/cloud-login")
     async def cloud_login(body: CloudLogin) -> dict[str, Any]:
         """Log in to the Cloud Account and list its Stations (keys stay on the server)."""
         onboarding: Onboarding = app.state.onboarding
-        stations = await onboarding_step(onboarding.cloud_login(body.region, body.email, body.password))
+        stations = await onboarding.cloud_login(body.account())
         return {"stations": [{"id": s.id, "name": s.name, "model": model_name(s.product_key)} for s in stations]}
 
     @app.post("/api/onboarding/station")
     async def add_station(body: AddStation) -> dict[str, Any]:
         """Find the Station on the LAN (or use ``host``), connect to it and register it."""
         onboarding: Onboarding = app.state.onboarding
-        station = await onboarding_step(onboarding.add_station(body.stationId, body.name, body.host))
+        station = await onboarding.add_station(body.stationId, body.name, body.host)
         return {"station": _station_json(station)}
 
     @app.put("/api/settings/cloud-account")
@@ -162,26 +151,21 @@ def create_app(
         401 wrong-credentials, 422 unknown-region, 502 cloud-unavailable, or 409
         station-not-on-account (the account does not hold a registered Station)."""
         onboarding: Onboarding = app.state.onboarding
-        await onboarding_step(
-            onboarding.change_cloud_account(body.region, body.email, body.password, settings().stations())
-        )
-        for sup in supervisors.values():
-            sup.credentials_changed()
-        return {"cloudAccount": {"region": body.region, "email": body.email}}
+        account = body.account()
+        await onboarding.change_cloud_account(account, settings().stations())
+        for running in supervised.values():
+            running.supervisor.credentials_changed()
+        return {"cloudAccount": {"region": account.region, "email": account.email}}
 
     @app.get("/api/stations/{station_id}")
     def station_snapshot(station_id: str) -> dict[str, Any]:
         """The Station's current snapshot."""
-        sup = supervisors.get(station_id)
-        if sup is None:
-            raise HTTPException(status_code=404, detail="Unknown Station")
-        return to_json(sup.snapshot)
+        return to_json(supervisor(station_id).snapshot)
 
     @app.get("/api/stations/{station_id}/alerts")
     def station_alerts(station_id: str) -> dict[str, Any]:
         """The Station's recent Alerts, newest first."""
-        if station_id not in supervisors:
-            raise HTTPException(status_code=404, detail="Unknown Station")
+        supervisor(station_id)
         store: AlertStore = app.state.alerts
         return {"alerts": [alert_json(a) for a in store.recent(station_id)]}
 
@@ -194,17 +178,11 @@ def create_app(
         ``{detail: {code, message}}``: 409 confirmation-required, 422 unknown-control or
         invalid-value, 503 station-offline or station-silent, 502 not-applied.
         """
-        sup = supervisors.get(station_id)
-        if sup is None:
-            raise HTTPException(status_code=404, detail="Unknown Station")
-        try:
-            confirmed = await sup.apply_control(body.control, body.value, body.confirmed)
-        except ControlError as e:
-            raise HTTPException(e.status, detail={"code": e.code, "message": e.message}) from None
+        confirmed = await supervisor(station_id).apply_control(body.control, body.value, body.confirmed)
         return {"control": body.control, "value": body.value, "confirmed": confirmed}
 
     app.include_router(settings_routes(settings, station_settings_changed))
-    app.include_router(history_routes(clock, lambda station_id: station_id in supervisors))
+    app.include_router(history_routes(clock, lambda station_id: station_id in supervised))
 
     if demo:
         if not isinstance(gateway, SimulatedStation):
@@ -218,8 +196,8 @@ def create_app(
         await ws.accept()
         outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         listeners.append(outbox.put_nowait)
-        for sup in supervisors.values():
-            outbox.put_nowait({"type": "snapshot", "station": to_json(sup.snapshot)})
+        for running in supervised.values():
+            outbox.put_nowait({"type": "snapshot", "station": to_json(running.supervisor.snapshot)})
 
         async def send() -> None:
             while True:
@@ -244,11 +222,36 @@ def create_app(
     return app
 
 
-T = TypeVar("T")
+class _SupervisedStation:
+    """Everything that runs for one registered Station: its supervisor and the History recorder
+    and Alerts engine fed by its snapshots. They start and stop together."""
+
+    def __init__(self, supervisor: StationSupervisor, recorder: HistoryRecorder, alerts: AlertsEngine) -> None:
+        self.supervisor = supervisor
+        self.recorder = recorder
+        self.alerts = alerts
+
+    async def start(self, broadcast: Callable[[StationSnapshot], None]) -> None:
+        """Wire the snapshot listeners (``broadcast`` first), start everything, and publish the
+        first snapshot."""
+        sup = self.supervisor
+        sup.subscribe(broadcast)
+        sup.subscribe(self.recorder.observe)
+        self.recorder.start()
+        sup.subscribe(self.alerts.observe)
+        await sup.start()
+        broadcast(sup.snapshot)
+        self.alerts.observe(sup.snapshot)
+
+    async def stop(self) -> None:
+        await self.supervisor.stop()
+        await self.recorder.stop()
+        await self.alerts.stop()
 
 
 class _InAppNotifier:
-    """The in-app channel: Alerts go to every WebSocket client (the feed is the AlertStore)."""
+    """The in-app channel: Alerts go to every WebSocket client (the feed is the AlertStore).
+    A raised and an ended Alert are the same message; ``alert.active`` tells them apart."""
 
     def __init__(self, send: Callable[[dict[str, Any]], None]) -> None:
         self._send = send
@@ -256,14 +259,19 @@ class _InAppNotifier:
     def alert_raised(self, alert: Alert) -> None:
         self._send({"type": "alert", "alert": alert_json(alert)})
 
-    def alert_ended(self, alert: Alert) -> None:
-        self._send({"type": "alert", "alert": alert_json(alert)})
+    alert_ended = alert_raised
 
 
 class CloudLogin(BaseModel):
-    region: str
+    region: str  # checked by ``account`` so a wrong one is the coded "unknown-region"
     email: str = Field(min_length=1)
     password: str = Field(min_length=1)
+
+    def account(self) -> CloudAccount:
+        """The Cloud Account to log in with; ApiError 422 unknown-region for a wrong region."""
+        if not is_region(self.region):
+            raise ApiError(422, "unknown-region", f"Region must be one of {', '.join(REGIONS)}.")
+        return CloudAccount(region=self.region, email=self.email, password=self.password)
 
 
 class AddStation(BaseModel):
@@ -298,6 +306,6 @@ def _add_demo_api(app: FastAPI, station: SimulatedStation) -> None:
     @app.put("/api/demo/situation")
     async def pick_situation(choice: SituationChoice) -> dict[str, Any]:
         if choice.situation not in SITUATIONS:
-            raise HTTPException(status_code=422, detail=f"Unknown situation {choice.situation!r}")
+            raise ApiError(422, "unknown-situation", f"Unknown situation {choice.situation!r}")
         station.set_situation(choice.situation)
         return demo_state()

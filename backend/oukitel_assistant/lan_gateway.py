@@ -34,10 +34,12 @@ from oukitel_protocol.product import resolve_manifest
 from oukitel_protocol.protocol import OukitelAuthError, OukitelConnection, OukitelError, build_frame
 
 from .gateway import (
+    CloudAccount,
     CloudAuthError,
     CloudStation,
     CloudUnavailableError,
     Readings,
+    Region,
     StationKeyRejectedError,
     StationRef,
     StationUnreachableError,
@@ -65,7 +67,7 @@ class LanGateway:
         discovery_port: int = DISCOVERY_PORT,
         discovery_targets: Sequence[str] | None = None,  # None: every local broadcast address
         discovery_timeout: float = DISCOVERY_TIMEOUT_S,
-        cloud_base_urls: Mapping[str, str] | None = None,  # region -> base URL; None: the vendor's
+        cloud_base_urls: Mapping[Region, str] | None = None,  # region -> base URL; None: the vendor's
     ) -> None:
         self._control_port = control_port
         self._discovery_port = discovery_port
@@ -149,7 +151,7 @@ class LanGateway:
         return link
 
     # ---- Cloud Account ---------------------------------------------------
-    async def login(self, region: str, email: str, password: str) -> list[CloudStation]:
+    async def login(self, account: CloudAccount) -> list[CloudStation]:
         async def run(cloud: OukitelCloud) -> list[CloudStation]:
             devices = await cloud.get_devices()
             stations = []
@@ -166,32 +168,30 @@ class LanGateway:
                 )
             _LOGGER.info(
                 "Cloud Account (%s): %d Station(s): %s",
-                region,
+                account.region,
                 len(stations),
                 ", ".join(f"{s.name!r} (model {s.product_key}, MAC {s.mac})" for s in stations) or "none",
             )
             return stations
 
-        return await self._with_cloud("log in to the Cloud Account", region, email, password, run)
+        return await self._with_cloud("log in to the Cloud Account", account, run)
 
-    async def fetch_key(self, region: str, email: str, password: str, station: StationRef) -> str:
+    async def fetch_key(self, account: CloudAccount, station: StationRef) -> str:
         async def run(cloud: OukitelCloud) -> str:
             key = await cloud.regenerate_auth_key(station.product_key, station.mac)
             _LOGGER.info("Cloud Account: fetched the current key of station %s", station.id)
             return key
 
-        return await self._with_cloud(f"fetch the key of station {station.id}", region, email, password, run)
+        return await self._with_cloud(f"fetch the key of station {station.id}", account, run)
 
-    async def cloud_readings(self, region: str, email: str, password: str, station: StationRef) -> Readings:
+    async def cloud_readings(self, account: CloudAccount, station: StationRef) -> Readings:
         async def run(cloud: OukitelCloud) -> Readings:
             shadow = await cloud.get_business_attributes(station.product_key, station.mac)
             manifest = resolve_manifest(station.product_key) if station.product_key else None
             cloud_only = manifest.cloud_only_tags() if manifest is not None else ()
             return {tag: value for tag, value in shadow.items() if tag in cloud_only}
 
-        return await self._with_cloud(
-            f"fetch cloud-only Readings of station {station.id}", region, email, password, run
-        )
+        return await self._with_cloud(f"fetch cloud-only Readings of station {station.id}", account, run)
 
     async def _current_key(self, cloud: OukitelCloud, pk: str, dk: str, *, fallback: str) -> str:
         try:
@@ -205,17 +205,15 @@ class LanGateway:
     async def _with_cloud(
         self,
         what: str,
-        region: str,
-        email: str,
-        password: str,
+        account: CloudAccount,
         run: Callable[[OukitelCloud], Awaitable[T]],
     ) -> T:
         """Log in to the Cloud Account and ``run`` requests with it; maps the cloud's errors."""
         try:
             async with aiohttp.ClientSession() as session:
-                cloud = _Cloud(session, region, self._cloud_base_urls.get(region))
-                await cloud.login(email, password)
-                _LOGGER.debug("Cloud Account (%s): logged in", region)
+                cloud = _Cloud(session, account.region, self._cloud_base_urls.get(account.region))
+                await cloud.login(account.email, account.password)
+                _LOGGER.debug("Cloud Account (%s): logged in", account.region)
                 return await run(cloud)
         except OukitelCloudAuthError as e:
             _LOGGER.warning("Cannot %s: the cloud rejected the login (%s)", what, e)
@@ -231,7 +229,7 @@ class LanGateway:
 class _Cloud(OukitelCloud):
     """The vendored cloud client, optionally at another address (tests)."""
 
-    def __init__(self, session: aiohttp.ClientSession, region: str, base: str | None) -> None:
+    def __init__(self, session: aiohttp.ClientSession, region: Region, base: str | None) -> None:
         super().__init__(session, region)
         self._base_override = base
 
