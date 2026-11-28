@@ -224,3 +224,16 @@ def test_cloud_only_readings_keep_coming_while_the_link_is_down(start_app):
 
     assert app.station.cloud_fetches == fetched + 1
     assert app.snapshot()["connection"] == "offline"
+
+
+def test_controls_are_refused_while_offline_and_work_again_once_reconnected(start_app):
+    app = start_app()
+    app.script(lambda s: s.set_reachable(False))
+
+    refused = app.control("led", "flash")
+    assert refused.status_code == 503
+    assert refused.json()["detail"]["code"] == "station-offline"
+
+    app.script(lambda s: s.set_reachable(True))
+    app.advance(retry_in(app))
+    assert app.control("led", "flash").status_code == 200
