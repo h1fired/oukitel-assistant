@@ -177,6 +177,11 @@ class SimulatedStation:
         if not reachable:
             self.drop_link()
 
+    def move_to(self, host: str) -> None:
+        """Give the Station a new LAN address (as a DHCP change would), dropping its links."""
+        self.host = host
+        self.drop_link()
+
     def set_situation(self, name: str) -> None:
         """Switch to one of ``SITUATIONS`` and report it right away (unless it is "stale")."""
         if name not in SITUATIONS:

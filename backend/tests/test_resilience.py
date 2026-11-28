@@ -70,3 +70,21 @@ def test_a_link_that_keeps_dropping_right_after_it_opens_backs_off_too(start_app
         assert app.snapshot()["connection"] == "online"
 
     assert all(later > earlier for earlier, later in zip(delays, delays[1:]))
+
+
+def registered_hosts(app) -> list[str]:
+    return [s["host"] for s in app.client.get("/api/app").json()["stations"]]
+
+
+def test_a_station_that_moved_to_another_address_is_found_by_mac_and_remembered(start_app):
+    app = start_app(host="192.168.1.50")
+    app.advance(600)
+
+    app.script(lambda s: s.move_to("192.168.1.81"))
+
+    assert app.snapshot()["connection"] == "online"
+    assert registered_hosts(app) == ["192.168.1.81"]
+
+    app.station.discoverable = False  # after a restart it must connect to the remembered address
+    app.restart()
+    assert app.snapshot()["connection"] == "online"

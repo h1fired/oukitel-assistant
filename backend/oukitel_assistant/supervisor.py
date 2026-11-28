@@ -18,7 +18,7 @@ from collections.abc import Callable
 from .clock import Clock
 from .gateway import StationGateway, StationLink, StationRef
 from .models import model_for
-from .reconnect import Reconnector
+from .reconnect import Reconnector, StationRegistry
 from .snapshot import (
     Reconnect,
     StationSnapshot,
@@ -39,7 +39,9 @@ STALE_AFTER_S = 120.0
 
 
 class StationSupervisor:
-    def __init__(self, station: StationRef, gateway: StationGateway, clock: Clock) -> None:
+    def __init__(
+        self, station: StationRef, gateway: StationGateway, clock: Clock, registry: StationRegistry
+    ) -> None:
         self._station = station
         self._gateway = gateway
         self._clock = clock
@@ -50,7 +52,7 @@ class StationSupervisor:
         self._link: StationLink | None = None
         self._tasks: list[asyncio.Task[None]] = []
         self._went_online = asyncio.Event()
-        self._reconnector = Reconnector(gateway, clock, self._reconnecting)
+        self._reconnector = Reconnector(gateway, registry, clock, self._reconnecting)
 
     @property
     def snapshot(self) -> StationSnapshot:

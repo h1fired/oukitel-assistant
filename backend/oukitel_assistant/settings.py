@@ -45,6 +45,11 @@ class SettingsStore:
                 (station.id, station.name, station.host, station.key, station.product_key, station.mac),
             )
 
+    def set_station_host(self, station_id: str, host: str) -> None:
+        """Remember where a registered Station was found on the LAN."""
+        with self._db:
+            self._db.execute("UPDATE stations SET host = ? WHERE id = ?", (host, station_id))
+
     def cloud_account(self) -> CloudAccount | None:
         row = self._db.execute("SELECT region, email, password FROM cloud_account").fetchone()
         return CloudAccount(*row) if row else None

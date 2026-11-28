@@ -50,7 +50,7 @@ def create_app(
     async def supervise(station: StationRef) -> None:
         if (old := supervisors.pop(station.id, None)) is not None:
             await old.stop()
-        sup = StationSupervisor(station, gateway, clock)
+        sup = StationSupervisor(station, gateway, clock, app.state.settings)
         sup.subscribe(broadcast)
         supervisors[station.id] = sup
         await sup.start()
