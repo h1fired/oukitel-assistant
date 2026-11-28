@@ -1,6 +1,6 @@
 """Station snapshot: the view of one Station the UI needs, derived from its Readings (pure).
 
-The supervisor folds incoming Readings into a ``StationState`` (the raw tag values plus link
+The supervisor folds incoming Readings into a ``LatestReadings`` (the raw tag values plus link
 freshness); ``derive`` turns that, the Model and the Station's preferences into the
 ``StationSnapshot``. The JSON form (``to_json``) is the contract with the frontend
 (``frontend/src/station/types.ts``).
@@ -17,7 +17,7 @@ from .gateway import Readings, StationRef
 from .models import ControlSpec, Model, PortKind, PortSpec
 
 # online: the link is up and Telemetry flows. stale: the link is up but the Station is silent.
-# offline: there is no link; ``StationState.reconnect`` says how getting it back is going.
+# offline: there is no link; ``LatestReadings.reconnect`` says how getting it back is going.
 Connection = Literal["online", "stale", "offline"]
 Status = Literal["no-data", "low-battery", "on-battery", "full", "charging", "idle"]
 
@@ -41,7 +41,7 @@ class Reconnect:
 
 
 @dataclass(frozen=True)
-class StationState:
+class LatestReadings:
     """What the supervisor knows: the latest value of every tag and how fresh it is."""
 
     readings: Mapping[int, object] = field(default_factory=dict)
@@ -53,42 +53,42 @@ class StationState:
     cloud_update: float = 0.0  # 0 = never
 
 
-def fold(state: StationState, readings: Readings, now: float) -> StationState:
+def fold(latest: LatestReadings, readings: Readings, now: float) -> LatestReadings:
     """Apply a batch of Readings that arrived at ``now``. Struct tags are replaced whole."""
     return replace(
-        state, readings={**state.readings, **readings}, connection="online", last_update=now, reconnect=None
+        latest, readings={**latest.readings, **readings}, connection="online", last_update=now, reconnect=None
     )
 
 
-def fold_cloud(state: StationState, readings: Readings, now: float) -> StationState:
+def fold_cloud(latest: LatestReadings, readings: Readings, now: float) -> LatestReadings:
     """Apply cloud-only Readings fetched at ``now``."""
-    return replace(state, cloud_readings={**state.cloud_readings, **readings}, cloud_update=now)
+    return replace(latest, cloud_readings={**latest.cloud_readings, **readings}, cloud_update=now)
 
 
-def cloud_failed(state: StationState, now: float) -> StationState:
+def cloud_failed(latest: LatestReadings, now: float) -> LatestReadings:
     """A cloud fetch failed at ``now``: keep the last values unless they are too old to show."""
-    if state.cloud_readings and now - state.cloud_update >= CLOUD_STALE_AFTER_S:
-        return replace(state, cloud_readings={})
-    return state
+    if latest.cloud_readings and now - latest.cloud_update >= CLOUD_STALE_AFTER_S:
+        return replace(latest, cloud_readings={})
+    return latest
 
 
-def went_offline(state: StationState) -> StationState:
-    return replace(state, connection="offline")
+def went_offline(latest: LatestReadings) -> LatestReadings:
+    return replace(latest, connection="offline")
 
 
-def reconnecting(state: StationState, reconnect: Reconnect) -> StationState:
-    return replace(state, connection="offline", reconnect=reconnect)
+def reconnecting(latest: LatestReadings, reconnect: Reconnect) -> LatestReadings:
+    return replace(latest, connection="offline", reconnect=reconnect)
 
 
-def link_up(state: StationState, now: float, stale_after_s: float) -> StationState:
+def link_up(latest: LatestReadings, now: float, stale_after_s: float) -> LatestReadings:
     """The link is (back) up. Until Telemetry arrives on it, the last Readings count as current
     only if they are younger than ``stale_after_s``; older ones (or none) make the Station stale."""
-    fresh = state.last_update > 0 and now - state.last_update < stale_after_s
-    return replace(state, connection="online" if fresh else "stale", reconnect=None)
+    fresh = latest.last_update > 0 and now - latest.last_update < stale_after_s
+    return replace(latest, connection="online" if fresh else "stale", reconnect=None)
 
 
-def went_stale(state: StationState) -> StationState:
-    return replace(state, connection="stale")
+def went_stale(latest: LatestReadings) -> LatestReadings:
+    return replace(latest, connection="stale")
 
 
 @dataclass(frozen=True)
@@ -139,19 +139,19 @@ class StationSnapshot:
 def derive(
     station: StationRef,
     model: Model,
-    state: StationState,
+    latest: LatestReadings,
     *,
     capacity_wh: float | None = None,
     low_battery_pct: float = DEFAULT_LOW_BATTERY_PCT,
 ) -> StationSnapshot:
     """The snapshot of ``station``. ``capacity_wh`` defaults to the Model's battery capacity."""
-    r = {**state.readings, **state.cloud_readings}
+    r = {**latest.readings, **latest.cloud_readings}
     battery = _number(r.get(tags.BATTERY)) or 0
     input_w = _number(r.get(tags.TOTAL_INPUT_POWER)) or 0
     output_w = _number(r.get(tags.TOTAL_OUTPUT_POWER)) or 0
     dc_input_w = _number(r.get(tags.DC_INPUT)) or 0
     # The AC input Reading is the charging share only; total input also carries what the grid
-    # passes through to the loads, so the grid's part is the total minus solar/DC.
+    # passes through to the Ports, so the grid's part is the total minus solar/DC.
     ac_input_w = max(0, input_w - dc_input_w)
     charge_w = input_w - output_w
     if battery >= 100 and charge_w > 0:
@@ -159,26 +159,26 @@ def derive(
     runtime_min, full_in_min, estimated = _times(
         battery, charge_w, _reported_remaining(model, r), capacity_wh or model.default_capacity_wh
     )
-    on_battery = state.last_update > 0 and input_w == 0
+    on_battery = latest.last_update > 0 and input_w == 0
     return StationSnapshot(
         id=station.id,
         name=station.name,
         model=station.model or model.name,
-        connection=state.connection,
-        reconnect=state.reconnect,
-        last_update=state.last_update,
+        connection=latest.connection,
+        reconnect=latest.reconnect,
+        last_update=latest.last_update,
         battery=battery,
         ac_input_w=ac_input_w,
         dc_input_w=dc_input_w,
         input_w=input_w,
         output_w=output_w,
         charge_w=charge_w,
-        # There is no mains Reading: no input at all means the loads run from the battery.
+        # There is no mains Reading: no input at all means the Ports run from the battery.
         on_battery=on_battery,
         runtime_min=runtime_min,
         full_in_min=full_in_min,
         runtime_is_estimate=estimated,
-        status=_status(state.connection, on_battery, battery, charge_w, low_battery_pct),
+        status=_status(latest.connection, on_battery, battery, charge_w, low_battery_pct),
         temp_c=_number(r.get(tags.TEMPERATURE)) if model.has_reading(tags.TEMPERATURE) else None,
         output_voltage=_number(r.get(tags.OUTPUT_VOLTAGE)) if model.has_reading(tags.OUTPUT_VOLTAGE) else None,
         ports=tuple(_port(spec, r) for spec in model.ports),
