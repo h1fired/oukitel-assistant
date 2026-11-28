@@ -50,6 +50,8 @@ DISCOVERY_TIMEOUT_S = 4.0
 # A link that connected but has reported nothing after this long is worth a warning in the log:
 # a Station without internet access completes the handshake but never streams Telemetry.
 NO_TELEMETRY_WARNING_S = 30.0
+# How long closing a link waits for the connection's read loop to finish.
+_LISTENER_STOP_S = 2.0
 
 
 class LanGateway:
@@ -138,6 +140,9 @@ class LanGateway:
         except OukitelError as e:
             _LOGGER.warning("Cannot connect to station %s at %s: %s", station.id, where, e)
             raise StationUnreachableError(f"no Station answered at {where}: {e}") from None
+        if _cancel_requested():
+            await conn.close()
+            raise asyncio.CancelledError
         _LOGGER.info("Station %s at %s: handshake OK (%.1f s)", station.id, where, time.monotonic() - started)
         await link.start(conn)  # the reader runs before subscribing, as upstream does
         return link
@@ -244,6 +249,17 @@ def broadcast_targets() -> list[str]:
     return list(dict.fromkeys(targets))
 
 
+def _cancel_requested() -> bool:
+    """Whether this task was cancelled although the last await returned normally.
+
+    On Python 3.11 ``asyncio.wait_for`` (used by the vendored ``connect``) swallows a cancellation
+    that arrives just as the awaited work completes. Without this check a supervisor stopped
+    mid-connect would carry on with a fresh link and never stop.
+    """
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0
+
+
 _DROPPED = object()
 
 
@@ -277,6 +293,9 @@ class LanLink:
             await self.close()
             _LOGGER.warning("Station %s at %s: subscribing failed: %s", self._station_id, self._where, e)
             raise StationUnreachableError(f"station {self._station_id} dropped the link: {e}") from None
+        except BaseException:  # cancelled: hang up rather than leave the read loop running
+            await self.close()
+            raise
         _LOGGER.info("Station %s at %s: subscribed to Telemetry", self._station_id, self._where)
         self._quiet_warning = asyncio.get_running_loop().call_later(NO_TELEMETRY_WARNING_S, self._warn_quiet)
 
@@ -320,27 +339,28 @@ class LanLink:
         self._closed = True
         if self._quiet_warning is not None:
             self._quiet_warning.cancel()
+        self._queue.put_nowait(_DROPPED)  # readers end right away
         if self._listener is not None:
             self._listener.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._listener
         if self._conn is not None:
             _LOGGER.info("Station %s: link closed (frames %s)", self._station_id, self._conn.stats())
+            # Hanging up also ends a read loop that missed the cancel (on Python 3.11
+            # asyncio.wait_for can swallow a cancellation that races a completed read).
             await self._conn.close()
-        self._queue.put_nowait(_DROPPED)
+        if self._listener is not None:
+            await asyncio.wait({self._listener}, timeout=_LISTENER_STOP_S)
 
     def _listener_ended(self, task: asyncio.Task[None]) -> None:
+        error = None if task.cancelled() else task.exception()  # always retrieve it
         if self._closed:
             return
-        reason = "stopped" if task.cancelled() else (task.exception() or "stopped")
-        stats = self._conn.stats() if self._conn is not None else ""
         _LOGGER.warning(
             "Station %s at %s: link dropped after %.0f s (%s; frames %s)",
             self._station_id,
             self._where,
             time.monotonic() - self._opened_at,
-            reason,
-            stats,
+            error or "stopped",
+            self._conn.stats() if self._conn is not None else "",
         )
         if self._quiet_warning is not None:
             self._quiet_warning.cancel()
