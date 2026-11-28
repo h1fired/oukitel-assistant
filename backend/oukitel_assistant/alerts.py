@@ -179,7 +179,10 @@ class AlertsEngine:
                 self._end("mains-lost", now)
                 self._raise("mains-restored", now, active=False)
         if snap.connection == "online":  # battery rules need a fresh level
+            self._end("station-offline", now)
             self._check_low_battery(snap, now)
+        elif now - self._silent_since >= OFFLINE_AFTER_S and "station-offline" not in self._active:
+            self._raise("station-offline", now, active=True)
         self._schedule(now)
 
     def _check_low_battery(self, snap: StationSnapshot, now: float) -> None:
@@ -198,6 +201,8 @@ class AlertsEngine:
         deadlines = []
         if self._input_zero is not None and self._input_zero != self._mains_lost:
             deadlines.append(self._input_since + MAINS_DEBOUNCE_S)
+        if self._snapshot is not None and self._snapshot.connection != "online":
+            deadlines.append(self._silent_since + OFFLINE_AFTER_S)
         if self._timer is not None and self._timer is not asyncio.current_task():
             self._timer.cancel()
         self._timer = None

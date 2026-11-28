@@ -126,3 +126,46 @@ def test_low_battery_alert_ends_when_power_returns(start_app):
     [low] = app.alerts()
     assert low["kind"] == "low-battery"
     assert low["active"] is False
+
+
+def test_low_battery_threshold_comes_from_the_station_preferences(start_app):
+    app = start_app(battery=35, loads={"ac": 100})
+    app.set_station_preferences(low_battery_pct=30)
+    app.restart()
+
+    app.push_reading(battery=31)
+    assert "low-battery" not in kinds(app.alerts())
+
+    app.push_reading(battery=29)
+    assert kinds(app.alerts()) == ["low-battery"]
+
+
+def test_station_silent_for_over_two_minutes_raises_offline(start_app):
+    app = start_app(battery=70, ac_input_w=400, loads={"ac": 100})
+    app.update_station(silent=True)
+
+    app.advance(119)
+    assert app.alerts() == []
+
+    app.advance(2)
+    [offline] = app.alerts()
+    assert offline["kind"] == "station-offline"
+    assert offline["severity"] == "warning"
+    assert offline["active"] is True
+
+    app.update_station(silent=False)
+    app.advance(2)
+    [offline] = app.alerts()
+    assert offline["active"] is False
+
+
+def test_station_unreachable_for_over_two_minutes_raises_offline(start_app):
+    app = start_app(battery=70, ac_input_w=400, loads={"ac": 100})
+    app.station.host = "192.168.1.99"  # it moved; nothing answers where it used to be
+    app.restart()
+
+    app.advance(119)
+    assert app.alerts() == []
+
+    app.advance(2)
+    assert kinds(app.alerts()) == ["station-offline"]
