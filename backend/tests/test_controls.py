@@ -106,3 +106,29 @@ def test_the_ac_charge_limit_applies_directly(start_app):
 
     assert app.control("acChargeLimit", 80).status_code == 200
     assert app.snapshot()["controls"]["acChargeLimit"]["value"] == 80
+
+
+def test_a_write_the_station_does_not_apply_is_reported_as_failed(start_app):
+    # The Station acknowledges the write but its Telemetry never shows the change.
+    app = start_app(loads={"ac": 96}, rejects_writes=True)
+
+    res = app.control_while_time_passes("acPort", False, confirmed=True)
+
+    assert res.status_code == 502
+    assert res.json()["detail"]["code"] == "not-applied"
+    port = {p["id"]: p for p in app.snapshot()["ports"]}["ac"]
+    assert port["on"] is True
+    assert port["watts"] == 96
+
+
+def test_a_station_that_stopped_reporting_cannot_take_controls(start_app):
+    # without internet a Station acks writes but neither applies nor reports them
+    app = start_app(telemetry_interval_s=2)
+    app.update_station(silent=True)
+    app.advance(121)
+    assert app.snapshot()["connection"] == "stale"
+
+    res = app.control("led", "high")
+
+    assert res.status_code == 503
+    assert res.json()["detail"]["code"] == "station-silent"
