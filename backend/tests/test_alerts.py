@@ -1,6 +1,8 @@
 """Alerts raised from the Station's situation, through the API with a fake Clock."""
 
-from conftest import START
+from conftest import START, next_alert, next_snapshot, online
+
+from oukitel_assistant.alerts import Alert
 
 
 def kinds(alerts: list[dict]) -> list[str]:
@@ -203,3 +205,79 @@ def test_a_station_already_full_when_watching_starts_raises_nothing(start_app):
     app.advance(60)
 
     assert app.alerts() == []
+
+
+class RecordingNotifier:
+    """A delivery channel that only remembers what it was given."""
+
+    def __init__(self) -> None:
+        self.raised: list[Alert] = []
+        self.ended: list[Alert] = []
+
+    def alert_raised(self, alert: Alert) -> None:
+        self.raised.append(alert)
+
+    def alert_ended(self, alert: Alert) -> None:
+        self.ended.append(alert)
+
+
+def run_through_an_outage(app) -> None:
+    """Mains lost, low battery, mains restored and finally full."""
+    app.push_reading(ac_input_w=0)
+    app.advance(30)
+    app.push_reading(battery=19)
+    app.push_reading(ac_input_w=1000)
+    app.advance(30)
+    app.push_reading(battery=100)
+
+
+def test_a_registered_notifier_receives_every_alert(start_app):
+    notifier = RecordingNotifier()
+    app = start_app(battery=22, ac_input_w=400, loads={"ac": 100}, notifiers=[notifier])
+
+    run_through_an_outage(app)
+    feed = app.alerts()  # also lets the app finish handling the last Reading
+
+    assert [a.kind for a in notifier.raised] == ["mains-lost", "low-battery", "mains-restored", "battery-full"]
+    assert [a.kind for a in notifier.ended] == ["low-battery", "mains-lost"]
+    assert [a.id for a in reversed(notifier.raised)] == [a["id"] for a in feed]
+
+
+def test_alerts_arrive_over_the_websocket(start_app):
+    app = start_app(battery=80, ac_input_w=400, loads={"ac": 100})
+
+    with app.live() as ws:
+        next_snapshot(ws, online)
+        app.push_reading(ac_input_w=0)
+        app.advance(30)
+        lost = next_alert(ws)
+        app.push_reading(ac_input_w=400)
+        app.advance(30)
+        ended = next_alert(ws)
+        restored = next_alert(ws)
+
+    assert lost == app.alerts()[1] | {"active": True, "endedAt": None}
+    assert lost["kind"] == "mains-lost" and lost["active"] is True
+    assert ended["id"] == lost["id"] and ended["active"] is False
+    assert restored == app.alerts()[0]
+
+
+def test_the_feed_survives_a_restart_without_repeating_active_alerts(start_app):
+    app = start_app(battery=19, loads={"ac": 100})  # outage, low battery
+    app.advance(30)
+    assert kinds(app.alerts()) == ["mains-lost", "low-battery"]
+
+    app.restart()
+    app.advance(60)
+    assert kinds(app.alerts()) == ["mains-lost", "low-battery"]
+    assert all(a["active"] for a in app.alerts())
+
+    app.push_reading(ac_input_w=400)
+    app.advance(30)
+    assert kinds(app.alerts()) == ["mains-restored", "mains-lost", "low-battery"]
+
+
+def test_alerts_of_an_unknown_station_are_not_found(start_app):
+    app = start_app()
+
+    assert app.client.get("/api/stations/nope/alerts").status_code == 404

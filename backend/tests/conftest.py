@@ -11,7 +11,7 @@ through the TestClient's portal.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -22,6 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 
+from oukitel_assistant.alerts import Notifier
 from oukitel_assistant.app import create_app
 from oukitel_assistant.clock import FakeClock
 from oukitel_assistant.simulated import SimulatedStation
@@ -98,6 +99,7 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
             frontend_dist: Path | None = None,
             onboarded: bool = True,
             demo: bool = False,
+            notifiers: Sequence[Notifier] = (),
             **station_state: Any,
         ) -> Harness:
             clock = FakeClock(START)
@@ -116,6 +118,7 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
                     db_path=tmp_path / "test.sqlite",
                     frontend_dist=frontend_dist,
                     demo=demo,
+                    notifiers=notifiers,
                 )
                 run = ExitStack()
                 client = run.enter_context(TestClient(app))
@@ -153,6 +156,15 @@ def next_snapshot(ws: WebSocketTestSession, where: Callable[[dict], bool] = lamb
         if msg["type"] == "snapshot" and where(msg["station"]):
             return msg["station"]
     raise AssertionError("no matching snapshot in 50 messages")
+
+
+def next_alert(ws: WebSocketTestSession, where: Callable[[dict], bool] = lambda a: True) -> dict:
+    """Read WebSocket messages until an Alert matching `where` arrives (bounded)."""
+    for _ in range(100):
+        msg = receive_json(ws)
+        if msg["type"] == "alert" and where(msg["alert"]):
+            return msg["alert"]
+    raise AssertionError("no matching alert in 100 messages")
 
 
 def online(s: dict) -> bool:
