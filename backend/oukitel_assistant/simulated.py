@@ -99,6 +99,7 @@ class SimulatedStation:
         self.output_voltage = output_voltage
         self.cloud_available = cloud_available
         self.cloud_fetches = 0
+        self.key_fetches = 0
         self._clock = clock
         self._battery = float(battery)
         self._ac_input_w = float(ac_input_w)
@@ -133,6 +134,7 @@ class SimulatedStation:
         return {tags.TEMPERATURE: round(self.temp_c), tags.OUTPUT_VOLTAGE: self.output_voltage}
 
     async def fetch_key(self, region: str, email: str, password: str, station: StationRef) -> str:
+        self.key_fetches += 1
         if not self.cloud_available:
             raise CloudUnavailableError("the cloud is not answering")
         if self.cloud_password is not None and password != self.cloud_password:
@@ -152,7 +154,8 @@ class SimulatedStation:
             raise StationKeyRejectedError(f"the Station at {station.host} refused the key")
         link = _SimulatedLink(self)
         self._links.add(link)
-        link.deliver(self._telemetry())  # a Station reports everything right after connect
+        if not self._silent:  # a Station reports everything right after connect, unless it is silent
+            link.deliver(self._telemetry())
         link.start_telemetry()
         return link
 

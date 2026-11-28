@@ -1,6 +1,6 @@
 """Connection resilience: the dashboard gets its link to the Station back by itself."""
 
-from conftest import next_snapshot, online
+from conftest import CREDENTIALS, next_snapshot, online
 
 
 def offline(s: dict) -> bool:
@@ -101,3 +101,126 @@ def test_a_rejected_key_is_refreshed_through_the_cloud_account_and_remembered(st
     app.station.cloud_available = False  # after a restart it must use the remembered key
     app.restart()
     assert app.snapshot()["connection"] == "online"
+
+
+def phase(app) -> str | None:
+    reconnect = app.snapshot()["reconnect"]
+    return reconnect and reconnect["phase"]
+
+
+def test_when_the_cloud_account_no_longer_works_the_owner_is_asked_to_sign_in_again(start_app):
+    app = start_app()
+    app.advance(600)
+    app.station.cloud_password = "changed in the WonderFree app"
+
+    app.script(lambda s: s.rotate_key("bmV3LWtleQ=="))
+
+    snap = app.snapshot()
+    assert snap["connection"] == "offline"
+    assert snap["reconnect"]["phase"] == "needs-login"
+    assert snap["status"] == "no-data"
+
+
+def test_signing_in_again_brings_the_station_back(start_app):
+    app = start_app()
+    app.advance(600)
+    app.station.cloud_password = "new password"
+    app.script(lambda s: s.rotate_key("bmV3LWtleQ=="))
+    assert phase(app) == "needs-login"
+
+    wrong = app.client.put("/api/settings/cloud-account", json={**CREDENTIALS, "password": "old password"})
+    assert wrong.status_code == 401
+    assert wrong.json()["detail"]["code"] == "wrong-credentials"
+    assert phase(app) == "needs-login"
+
+    right = app.client.put("/api/settings/cloud-account", json={**CREDENTIALS, "password": "new password"})
+    assert right.status_code == 200
+    assert app.snapshot()["connection"] == "online"
+
+
+def test_when_the_cloud_only_has_the_rejected_key_the_owner_is_asked_to_sign_in_again(start_app):
+    app = start_app()
+    app.advance(600)
+
+    app.script(lambda s: s.rotate_key("bmV3LWtleQ==", cloud_knows=False))
+
+    assert phase(app) == "needs-login"
+
+
+def test_while_sign_in_is_needed_the_cloud_is_not_asked_again_but_the_link_is_retried(start_app):
+    app = start_app()
+    app.advance(600)
+    app.station.cloud_password = "changed"
+    app.script(lambda s: s.rotate_key("bmV3LWtleQ=="))
+    assert phase(app) == "needs-login"
+    asked = app.station.key_fetches
+
+    app.advance(600)
+    assert app.station.key_fetches == asked
+    assert phase(app) == "needs-login"
+    assert app.snapshot()["reconnect"]["retryAt"] is not None
+
+    # e.g. it was a hiccup: the Station takes the key the dashboard still has again
+    app.script(lambda s: s.rotate_key("c2ltdWxhdGVkLWtleQ=="))
+    app.advance(60)
+    assert app.snapshot()["connection"] == "online"
+
+
+def test_while_the_cloud_is_unreachable_refreshing_the_key_is_retried_later(start_app):
+    app = start_app()
+    app.advance(600)
+    app.station.cloud_available = False
+
+    app.script(lambda s: s.rotate_key("bmV3LWtleQ=="))
+    assert phase(app) == "waiting"
+
+    app.station.cloud_available = True
+    app.advance(retry_in(app))
+    assert app.snapshot()["connection"] == "online"
+
+
+def test_a_station_that_comes_back_but_stays_silent_is_stale_not_offline(start_app):
+    app = start_app(battery=70, telemetry_interval_s=2)
+    app.advance(600)
+    app.update_station(silent=True)
+    app.script(lambda s: s.set_reachable(False))
+    assert app.snapshot()["connection"] == "offline"
+    app.advance(300)
+
+    app.script(lambda s: s.set_reachable(True))
+    app.advance(60)
+
+    snap = app.snapshot()
+    assert snap["connection"] == "stale"  # the link is up; the Station just sends nothing
+    assert snap["reconnect"] is None
+    assert snap["battery"] == 70
+
+    app.update_station(silent=False)
+    app.advance(2)
+    assert app.snapshot()["connection"] == "online"
+
+
+def test_a_short_drop_does_not_reset_the_two_minutes_of_silence(start_app):
+    app = start_app(telemetry_interval_s=2)
+    app.advance(600)
+    app.update_station(silent=True)
+    app.advance(60)
+
+    app.script(lambda s: s.drop_link())
+    assert app.snapshot()["connection"] == "online"  # back at once, last Telemetry 60 s old
+
+    app.advance(59)
+    assert app.snapshot()["connection"] == "online"
+    app.advance(2)
+    assert app.snapshot()["connection"] == "stale"
+
+
+def test_cloud_only_readings_keep_coming_while_the_link_is_down(start_app):
+    app = start_app()
+    app.script(lambda s: s.set_reachable(False))
+    fetched = app.station.cloud_fetches
+
+    app.advance(300)
+
+    assert app.station.cloud_fetches == fetched + 1
+    assert app.snapshot()["connection"] == "offline"

@@ -73,6 +73,10 @@ class StationSupervisor:
         self._listeners.append(listener)
         return lambda: self._listeners.remove(listener)
 
+    def credentials_changed(self) -> None:
+        """The Cloud Account credentials were updated; if the Station needs them, use them now."""
+        self._reconnector.credentials_changed()
+
     async def start(self) -> None:
         self._tasks = [
             asyncio.create_task(self._keep_link(), name=f"link:{self._station.id}"),
