@@ -127,6 +127,52 @@ export const copy = {
     off: "Off",
     voltageSetting: (v: number) => `set to ${v} V`,
   },
+  controls: {
+    settings: "Station settings",
+    labels: {
+      acChargeLimit: "AC charge limit",
+      outputFrequency: "Output frequency",
+      outputVoltage: "Output voltage",
+      led: "LED light",
+    } as Record<string, string>,
+    units: { acChargeLimit: "%", outputFrequency: "Hz", outputVoltage: "V" } as Record<string, string>,
+    optionLabels: {
+      led: { off: "Off", high: "On", flash: "Flash", sos: "SOS" },
+    } as Record<string, Record<string, string>>,
+    unknown: "–",
+    switchLabel: (port: string) => `${port} output`,
+    cancel: "Cancel",
+    portOff: {
+      title: (ports: string) => `Turn off ${ports}?`,
+      body: (ports: string, drawing: string | null) =>
+        `Anything plugged into ${ports} loses power immediately${drawing ? ` (drawing ${drawing} now)` : ""}.`,
+      confirm: "Turn off",
+    },
+    acOutput: {
+      title: "Change AC output?",
+      body: (setting: string, to: string, from: string | null) =>
+        `Setting the ${setting} to ${to} can damage devices that expect ${from ?? "the current value"}. The AC output may restart.`,
+      confirm: "Change",
+    },
+    sending: "Sending…",
+    turnedOn: (what: string) => `${what} turned on`,
+    turnedOff: (what: string) => `${what} turned off`,
+    set: (what: string, to: string) => `${what} set to ${to}`,
+    sentUnconfirmed: (what: string, to: string) =>
+      `${what} change to ${to} sent. The Station reports this setting only to the cloud, so it can take a few minutes to show here.`,
+    failed: (reason: string) => `The change didn't go through. ${reason}`,
+    dismiss: "Dismiss",
+    errors: {
+      "not-applied":
+        "The Station didn't confirm it within 10 seconds. It may have refused it, or lost its internet access (it needs internet to report changes).",
+      "station-offline": "The Station is offline.",
+      "station-silent": "The Station isn't sending Telemetry, so it can't take changes right now. It needs internet access to report.",
+      "invalid-value": "The Station doesn't accept that value.",
+      "unknown-control": "This Station doesn't have that setting.",
+      network: "The dashboard server can't be reached.",
+      generic: "Something went wrong. Please try again.",
+    } as Record<string, string>,
+  },
   demo: {
     label: "Demo",
     situation: "Situation",

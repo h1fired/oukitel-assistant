@@ -1,5 +1,4 @@
 // Wire contract with the backend (`backend/oukitel_assistant/snapshot.py`, `app.py`).
-// Controls join the snapshot with the Controls ticket.
 
 /** online: Telemetry flows. stale: the link is up but the Station is silent. offline: no link. */
 export type Connection = "online" | "stale" | "offline";
@@ -32,6 +31,25 @@ export interface Port {
   on: boolean;
   /** false: the Model cannot switch this Port ("Always on"). */
   switchable: boolean;
+  /** Id of the Control (in `controls`) that switches this Port; only on switchable Ports. */
+  control?: string;
+}
+
+/** When a change needs confirmation: always, never, or only when turning something off. */
+export type Guard = boolean | "off-only";
+
+/**
+ * A Control the Station's Model has. Port switches take booleans; a Control with `options`
+ * takes one of them; one with `min`/`max`/`step` takes a whole number in that range.
+ */
+export interface Control {
+  /** null: not known yet (e.g. a cloud-only setting while the cloud has not reported it). */
+  value: boolean | number | string | null;
+  options?: (number | string)[];
+  min?: number;
+  max?: number;
+  step?: number;
+  guarded: Guard;
 }
 
 export interface StationSnapshot {
@@ -67,6 +85,8 @@ export interface StationSnapshot {
   /** AC output-voltage setting, V. Cloud-only Reading, null like `tempC`. */
   outputVoltage: number | null;
   ports: Port[];
+  /** Keyed by Control id, e.g. "acPort", "outputFrequency"; only what the Model supports. */
+  controls: Record<string, Control>;
 }
 
 /** Messages the server pushes over `/ws`. Alerts join this union later. */

@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from . import tags
 from .gateway import Readings, StationRef
-from .models import Model, PortKind, PortSpec
+from .models import ControlSpec, Model, PortKind, PortSpec
 
 # online: the link is up and Telemetry flows. stale: the link is up but the Station is silent.
 # offline: there is no link; ``StationState.reconnect`` says how getting it back is going.
@@ -100,6 +100,15 @@ class Port:
     volts: float | None
     on: bool
     switchable: bool
+    control: str | None = None  # the Control that switches it
+
+
+@dataclass(frozen=True)
+class Control:
+    """A Control as the UI shows it: its current value (None: not known yet) and what it takes."""
+
+    spec: ControlSpec
+    value: object
 
 
 @dataclass(frozen=True)
@@ -124,6 +133,7 @@ class StationSnapshot:
     temp_c: float | None  # cloud-only on p11uve
     output_voltage: float | None  # AC output-voltage setting, V; cloud-only on p11uve
     ports: tuple[Port, ...]
+    controls: tuple[Control, ...] = ()
 
 
 def derive(
@@ -172,6 +182,7 @@ def derive(
         temp_c=_number(r.get(tags.TEMPERATURE)) if model.has_reading(tags.TEMPERATURE) else None,
         output_voltage=_number(r.get(tags.OUTPUT_VOLTAGE)) if model.has_reading(tags.OUTPUT_VOLTAGE) else None,
         ports=tuple(_port(spec, r) for spec in model.ports),
+        controls=tuple(Control(c, c.value(r.get(c.tag))) for c in model.controls),
     )
 
 
@@ -231,6 +242,7 @@ def _port(spec: PortSpec, r: Mapping[int, object]) -> Port:
         volts=volts or None,  # 0 V means nothing is measured
         on=on,
         switchable=spec.switchable,
+        control=spec.switch_control,
     )
 
 
@@ -256,6 +268,7 @@ def to_json(snapshot: StationSnapshot) -> dict[str, Any]:
         "tempC": snapshot.temp_c,
         "outputVoltage": snapshot.output_voltage,
         "ports": [_port_json(p) for p in snapshot.ports],
+        "controls": {c.spec.id: _control_json(c) for c in snapshot.controls},
     }
 
 
@@ -271,6 +284,22 @@ def _port_json(port: Port) -> dict[str, Any]:
     if port.volts is not None:
         out["volts"] = port.volts
     out.update(on=port.on, switchable=port.switchable)
+    if port.control is not None:
+        out["control"] = port.control
+    return out
+
+
+_GUARDED_JSON = {"never": False, "always": True, "off": "off-only"}
+
+
+def _control_json(control: Control) -> dict[str, Any]:
+    spec = control.spec
+    out: dict[str, Any] = {"value": control.value}
+    if spec.kind == "choice":
+        out["options"] = [value for value, _ in spec.choices]
+    if spec.kind == "range":
+        out.update(min=spec.min, max=spec.max, step=spec.step)
+    out["guarded"] = _GUARDED_JSON[spec.guard]
     return out
 
 

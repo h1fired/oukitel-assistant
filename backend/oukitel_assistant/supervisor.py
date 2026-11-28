@@ -6,7 +6,7 @@ later). A Station that stays connected but sends no Telemetry for ``STALE_AFTER_
 stale (the link is up, the Station is silent), as opposed to offline (no link). Whenever there is
 no link, the ``Reconnector`` gets it back (backoff, rediscovery, key refresh). When given a
 ``CloudReadingsPoller`` it also folds in the cloud-only Readings it fetches; that polling runs
-independently of the link. Controls belong here too and arrive with a later ticket.
+independently of the link. It executes Controls and confirms them (see ``apply_control``).
 """
 
 from __future__ import annotations
@@ -15,10 +15,12 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 
 from .clock import Clock
 from .cloud_readings import CloudReadingsPoller
-from .gateway import StationGateway, StationLink, StationRef
+from .controls import ControlError, plan
+from .gateway import GatewayError, StationGateway, StationLink, StationRef
 from .models import model_for
 from .reconnect import Reconnector, StationRegistry
 from .snapshot import (
@@ -40,6 +42,9 @@ _LOGGER = logging.getLogger(__name__)
 Listener = Callable[[StationSnapshot], None]
 
 STALE_AFTER_S = 120.0
+# How long a write may take to show up in the Station's Telemetry before the Control counts as
+# not applied. A real Station echoes an applied write within a second or two.
+CONFIRM_TIMEOUT_S = 10.0
 
 
 class StationSupervisor:
@@ -63,6 +68,8 @@ class StationSupervisor:
         self._tasks: list[asyncio.Task[None]] = []
         self._went_online = asyncio.Event()
         self._reconnector = Reconnector(gateway, registry, clock, self._reconnecting)
+        # Controls waiting for their confirmation: (tag, expected raw value, outcome)
+        self._pending: list[tuple[int, object, asyncio.Future[bool]]] = []
 
     @property
     def snapshot(self) -> StationSnapshot:
@@ -124,6 +131,69 @@ class StationSupervisor:
                     break
                 await self._clock.sleep(STALE_AFTER_S - silent_for)
 
+    async def apply_control(self, control_id: str, value: object, confirmed: bool) -> bool:
+        """Change a Control. Returns whether the Station confirmed the change.
+
+        Writes are acknowledged even when a Station ignores them, so a change counts as applied
+        only once the Station's Telemetry reports the new value (within CONFIRM_TIMEOUT_S).
+        A setting the Station reports only to the cloud cannot be confirmed that way: it is sent,
+        shown as set, and False is returned. Raises ControlError when the change was refused,
+        could not be sent, or was not applied.
+        """
+        write = plan(self._snapshot, control_id, value, confirmed)
+        link = self._link
+        if link is None or self._state.connection == "offline":
+            raise ControlError(503, "station-offline", "The Station is offline, so the change can't be sent.")
+        if self._state.connection == "stale":
+            raise ControlError(
+                503,
+                "station-silent",
+                "The Station isn't sending Telemetry, so it can't apply or confirm changes. "
+                "It needs internet access to report.",
+            )
+        tag, raw = write.spec.tag, write.raw
+        if not write.spec.reported:
+            await self._send(link, tag, raw)
+            # Show it as set until the next cloud fetch says otherwise (fetch time unchanged).
+            self._apply(replace(self._state, cloud_readings={**self._state.cloud_readings, tag: raw}))
+            return False
+        outcome: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        pending = (tag, raw, outcome)
+        self._pending.append(pending)
+        try:
+            await self._send(link, tag, raw)
+            timeout = asyncio.ensure_future(self._clock.sleep(CONFIRM_TIMEOUT_S))
+            await asyncio.wait({outcome, timeout}, return_when=asyncio.FIRST_COMPLETED)
+            timeout.cancel()
+            if not (outcome.done() and outcome.result()):
+                raise ControlError(
+                    502,
+                    "not-applied",
+                    f"The Station didn't apply the change to the {write.spec.label}: "
+                    "its Telemetry never reported the new value. It may have refused it, "
+                    "or lost its internet access (it needs internet to report).",
+                )
+        finally:
+            self._pending.remove(pending)
+            outcome.cancel()
+        return True
+
+    async def _send(self, link: StationLink, tag: int, raw: int | bool) -> None:
+        try:
+            await link.write(tag, raw)
+        except GatewayError:
+            _LOGGER.warning("write to station %s failed", self._station.id, exc_info=True)
+            raise ControlError(503, "station-offline", "The change couldn't be sent to the Station.") from None
+
+    def _settle_pending(self, state: StationState) -> None:
+        """Confirm the Controls whose new value the Station now reports; fail them if it went away."""
+        for tag, raw, outcome in self._pending:
+            if outcome.done():
+                continue
+            if state.connection == "offline":
+                outcome.set_result(False)
+            elif state.connection == "online" and _same(state.readings.get(tag), raw):
+                outcome.set_result(True)
     async def _poll_cloud(self, cloud: CloudReadingsPoller) -> None:
         await cloud.run(
             self._station,
@@ -132,6 +202,7 @@ class StationSupervisor:
         )
 
     def _apply(self, state: StationState) -> None:
+        self._settle_pending(state)
         self._state = state
         if state.connection == "online":
             self._went_online.set()
@@ -141,3 +212,10 @@ class StationSupervisor:
         self._snapshot = snapshot
         for listener in list(self._listeners):
             listener(snapshot)
+
+
+def _same(reported: object, raw: object) -> bool:
+    """Equal thing-model values, without letting True pass for 1."""
+    if isinstance(raw, bool) or isinstance(reported, bool):
+        return reported is raw
+    return reported == raw
