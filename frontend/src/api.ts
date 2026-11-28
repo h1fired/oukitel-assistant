@@ -1,4 +1,5 @@
 // REST calls to the backend (`backend/oukitel_assistant/app.py`). Live data goes over /ws instead.
+import type { DemoState } from "./station/types";
 
 export type Region = "EU" | "US" | "CN";
 
@@ -33,10 +34,13 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: { body: unknown }): Promise<T> {
+async function call<T>(path: string, init?: { method?: "POST" | "PUT"; body: unknown }): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, init && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(init.body) });
+    res = await fetch(
+      path,
+      init && { method: init.method ?? "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(init.body) },
+    );
   } catch {
     throw new ApiError("network", "The dashboard server can't be reached.");
   }
@@ -55,4 +59,7 @@ export const api = {
     call<{ stations: CloudStation[] }>("/api/onboarding/cloud-login", { body }),
   addStation: (body: { stationId: string; name?: string; host?: string }) =>
     call<{ station: RegisteredStation }>("/api/onboarding/station", { body }),
+  /** Demo mode only. */
+  demo: () => call<DemoState>("/api/demo"),
+  pickSituation: (situation: string) => call<DemoState>("/api/demo/situation", { method: "PUT", body: { situation } }),
 };

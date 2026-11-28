@@ -29,11 +29,31 @@
 .icon-btn:hover { color: var(--text); }
 
 .hero {
-  display: grid; place-items: center; padding: 24px 8px;
+  padding: 8px; overflow: hidden;
   background: radial-gradient(ellipse at center, color-mix(in srgb, var(--tone, var(--in)) 7%, var(--surface)) 0%, var(--surface) 65%);
 }
+.hero-waiting { text-align: center; color: var(--muted); padding: 80px 0; margin: 0; }
 
-.ring { width: min(260px, 70vw); height: auto; display: block; }
+/* Energy-flow diagram */
+.flow { width: 100%; height: auto; display: block; max-height: 560px; }
+.flow-edge { fill: none; stroke: var(--border); stroke-width: 2.5; }
+.flow-edge.live { stroke-dasharray: 2 10; stroke-linecap: round; stroke-width: 4; animation: flow-dash linear infinite; }
+.flow-edge.in.live { stroke: var(--in); }
+.flow-edge.out.live { stroke: var(--out); }
+@keyframes flow-dash { to { stroke-dashoffset: -24; } }
+@media (prefers-reduced-motion: reduce) { .flow-edge.live { animation: none; } }
+.flow-node circle { fill: var(--surface-2); stroke: var(--border); stroke-width: 2; transition: fill 0.3s, stroke 0.3s; }
+.flow-node-icon { color: var(--muted); }
+.flow-node-icon text { font-size: 12px; font-weight: 700; fill: currentColor; }
+.flow-node.in.active circle { stroke: var(--in); fill: color-mix(in srgb, var(--in) 14%, var(--surface-2)); }
+.flow-node.in.active .flow-node-icon { color: var(--in); }
+.flow-node.out.active circle { stroke: var(--out); fill: color-mix(in srgb, var(--out) 14%, var(--surface-2)); }
+.flow-node.out.active .flow-node-icon { color: var(--out); }
+.flow-node.off { opacity: 0.45; }
+.flow-node-w { fill: var(--text); font-size: 14px; font-weight: 600; }
+.flow-node-label { fill: var(--muted); font-size: 11px; }
+
+/* Battery ring (inside the flow diagram) */
 .ring-bg { fill: var(--surface); stroke: var(--border); }
 .ring-track { fill: none; stroke: var(--surface-2); stroke-width: 14; }
 .ring-fill {
@@ -43,10 +63,40 @@
 }
 .ring-pct { fill: var(--text); font-size: 46px; font-weight: 700; letter-spacing: -1px; }
 .ring-unit { font-size: 22px; fill: var(--muted); }
-.ring-label { fill: var(--tone, var(--muted)); font-size: 13px; font-weight: 600; }
-.ring-caption { fill: var(--muted); font-size: 13px; }
+.ring-net { fill: var(--tone, var(--muted)); font-size: 13px; font-weight: 600; }
+.ring-time { fill: var(--muted); font-size: 13px; }
 
+/* Stat tiles */
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: grid; gap: 2px; }
 .stat span { color: var(--muted); font-size: 12px; }
 .stat strong { font-size: 20px; }
+
+/* Port cards */
+.section-title { font-size: 15px; color: var(--muted); font-weight: 500; }
+.ports { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.port { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px; display: grid; gap: 4px; min-width: 0; transition: border-color 0.3s; }
+.port.active { border-color: color-mix(in srgb, var(--out) 45%, var(--border)); }
+.port.off .port-w { color: var(--muted); }
+.port-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 26px; }
+.port-label { font-weight: 600; font-size: 14px; }
+.port-state { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.port-state.on { color: var(--in); font-weight: 600; }
+.port-w { font-size: 24px; font-weight: 700; }
+.port-meta { font-size: 12px; color: var(--muted); min-height: 16px; }
+
+/* Demo mode: situation picker */
+.demo-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 12px; border-radius: 12px; border: 1px dashed var(--border); background: var(--surface-2); font-size: 13px;
+}
+.demo-bar label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.demo-tag { font-weight: 700; color: var(--bat); text-transform: uppercase; letter-spacing: 0.05em; font-size: 11px; }
+.demo-label { color: var(--muted); }
+.demo-bar select {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; max-width: 100%;
+}
+
+@media (max-width: 720px) {
+  .ports { grid-template-columns: repeat(2, 1fr); }
+}

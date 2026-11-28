@@ -1,40 +1,66 @@
-import { BatteryRing } from "./components/BatteryRing";
-import { LivePill } from "./components/LivePill";
+import { DemoBar } from "./components/DemoBar";
+import { FlowDiagram } from "./components/FlowDiagram";
+import { PortCard } from "./components/PortCard";
 import { StatTile } from "./components/StatTile";
+import { StatusPill } from "./components/StatusPill";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { copy } from "./copy";
 import { fmtW } from "./format";
 import { useStation } from "./station/useStation";
+import { isLive, toneOf } from "./station/view";
 import { useTheme } from "./theme";
+import { useMedia } from "./useMedia";
 import { useNow } from "./useNow";
 
+/** The main screen (prototype Variant A, "Power flow"). */
 export function App() {
   const { station, link } = useStation();
   const [theme, toggleTheme] = useTheme();
   const now = useNow();
-  const live = link === "live" && station?.connection === "online";
+  const vertical = useMedia("(max-width: 720px)");
+  const live = isLive(link, station);
+  const tone = toneOf(link, station);
+  const watts = (w: number) => (live ? fmtW(w) : "–");
 
   return (
     <main className="screen">
+      <DemoBar />
       <header className="header">
         <div>
           <h1 className="title">{station?.name ?? copy.appName}</h1>
-          <div className="sub">{station?.model ?? copy.waiting}</div>
+          <div className="sub">
+            {station ? [station.model, station.tempC != null ? `${Math.round(station.tempC)}°C` : null].filter(Boolean).join(" · ") : copy.waiting}
+          </div>
         </div>
         <div className="header-actions">
-          <LivePill link={link} station={station} now={now} />
+          <StatusPill link={link} station={station} now={now} />
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </header>
 
-      <section className={`card hero tone-${live ? "live" : "stale"}`}>
-        <BatteryRing percent={station?.battery ?? 0} caption={station ? undefined : copy.waiting} />
+      <section className={`card hero tone-${tone}`}>
+        {station ? (
+          <FlowDiagram station={station} live={live} tone={tone} vertical={vertical} now={now} />
+        ) : (
+          <p className="hero-waiting">{copy.waiting}</p>
+        )}
       </section>
 
       <section className="stats">
-        <StatTile label={copy.input} value={station ? fmtW(station.inputW) : "–"} tone="in" />
-        <StatTile label={copy.output} value={station ? fmtW(station.outputW) : "–"} tone="out" />
+        <StatTile label={copy.input} value={station ? watts(station.inputW) : "–"} tone="in" />
+        <StatTile label={copy.output} value={station ? watts(station.outputW) : "–"} tone="out" />
       </section>
+
+      {station && station.ports.length > 0 && (
+        <>
+          <h2 className="section-title">{copy.ports}</h2>
+          <section className="ports">
+            {station.ports.map((p) => (
+              <PortCard key={p.id} port={p} live={live} />
+            ))}
+          </section>
+        </>
+      )}
     </main>
   );
 }

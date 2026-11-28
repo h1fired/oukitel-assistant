@@ -1,4 +1,6 @@
 // All user-facing text lives here, so the UI can be translated later.
+import type { PortKind, Status } from "./station/types";
+
 export const copy = {
   appName: "Oukitel Assistant",
   onboarding: {
@@ -57,17 +59,63 @@ export const copy = {
   battery: "Battery",
   input: "Input",
   output: "Output",
+  ports: "Ports",
   waiting: "Waiting for the Station…",
   link: {
     connecting: "Connecting…",
     reconnecting: "Reconnecting…",
   },
-  connection: {
-    online: "Live",
-    stale: "No data",
-    offline: "Station offline",
-  },
+  status: {
+    "no-data": "No data",
+    "low-battery": "Low battery",
+    "on-battery": "On battery",
+    full: "Full",
+    charging: "Charging",
+    idle: "Idle",
+  } satisfies Record<Status, string>,
+  stationOffline: "Station offline",
   updatedAgo: (ago: string) => `updated ${ago}`,
+  lastUpdate: (ago: string) => `Last update ${ago}`,
+  fullIn: (approx: string, dur: string) => `Full in ${approx}${dur}`,
+  timeLeft: (approx: string, dur: string) => `${approx}${dur} left`,
+  approx: "≈ ",
+  passthrough: "Passing power through",
+  flow: {
+    label: "Energy flow",
+    grid: "Grid",
+    solar: "Solar / DC",
+    off: "Off",
+  },
+  portGroup: {
+    ac: "AC",
+    usb: "USB-A",
+    typec: "Type-C",
+    dc: "Car DC",
+  } satisfies Record<PortKind, string>,
+  portBadge: {
+    ac: "AC",
+    usb: "USB",
+    typec: "C",
+    dc: "12V",
+  } satisfies Record<PortKind, string>,
+  port: {
+    alwaysOn: "Always on",
+    on: "On",
+    off: "Off",
+  },
+  demo: {
+    label: "Demo",
+    situation: "Situation",
+    pick: "Pick…",
+    situations: {
+      charging: "Charging from the grid",
+      full: "Full, passing through",
+      outage: "Power outage",
+      "low-battery": "Outage, low battery",
+      solar: "Solar charging",
+      stale: "Station silent (No data after 2 min)",
+    } as Record<string, string>,
+  },
   theme: {
     toLight: "Switch to light theme",
     toDark: "Switch to dark theme",

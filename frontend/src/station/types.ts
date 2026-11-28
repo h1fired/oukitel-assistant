@@ -1,8 +1,24 @@
 // Wire contract with the backend (`backend/oukitel_assistant/snapshot.py`, `app.py`).
-// The full StationSnapshot in the spec (Ports, runtime, status inputs, Controls, ...) grows
-// here as the backend starts sending those fields.
+// Controls join the snapshot with the Controls ticket.
 
 export type Connection = "online" | "stale" | "offline";
+
+/** Derived by the server, in priority order: no data, low battery, on battery, full, charging, idle. */
+export type Status = "no-data" | "low-battery" | "on-battery" | "full" | "charging" | "idle";
+
+export type PortKind = "ac" | "usb" | "typec" | "dc";
+
+export interface Port {
+  id: string;
+  label: string;
+  kind: PortKind;
+  watts: number;
+  /** Only where the Station reports it. */
+  volts?: number;
+  on: boolean;
+  /** false: the Model cannot switch this Port ("Always on"). */
+  switchable: boolean;
+}
 
 export interface StationSnapshot {
   id: string;
@@ -13,9 +29,32 @@ export interface StationSnapshot {
   lastUpdate: number;
   /** % */
   battery: number;
+  /** Grid input, including what passes straight through to the loads. */
+  acInputW: number;
+  /** Solar / DC input. */
+  dcInputW: number;
   inputW: number;
   outputW: number;
+  /** + into the battery, − out of it. */
+  chargeW: number;
+  /** Inferred: no input at all. */
+  onBattery: boolean;
+  /** Time left on battery, min. */
+  runtimeMin: number | null;
+  /** Time to full, min. */
+  fullInMin: number | null;
+  /** The time shown is the dashboard's own estimate; the UI marks it with "≈". */
+  runtimeIsEstimate: boolean;
+  status: Status;
+  tempC: number | null;
+  ports: Port[];
 }
 
 /** Messages the server pushes over `/ws`. Alerts join this union later. */
 export type ServerMessage = { type: "snapshot"; station: StationSnapshot };
+
+/** `GET /api/demo` (demo mode only; 404 otherwise). */
+export interface DemoState {
+  situation: string | null;
+  situations: string[];
+}
