@@ -85,6 +85,7 @@ class SimulatedStation:
         self.cloud_password = cloud_password
         self.other_cloud_stations = other_cloud_stations
         self.discoverable = discoverable
+        self.reachable = True
         self._clock = clock
         self._battery = float(battery)
         self._ac_input_w = float(ac_input_w)
@@ -109,10 +110,11 @@ class SimulatedStation:
         return [self.cloud_station, *self.other_cloud_stations]
 
     async def discover(self, mac: str) -> str | None:
-        return self.host if self.discoverable and mac == self.cloud_station.mac else None
+        found = self.reachable and self.discoverable and mac == self.cloud_station.mac
+        return self.host if found else None
 
     async def open_link(self, station: StationRef) -> _SimulatedLink:
-        if station.host != self.host or station.key != self.cloud_station.key:
+        if not self.reachable or station.host != self.host or station.key != self.cloud_station.key:
             raise StationUnreachableError(f"no Station answered at {station.host}")
         link = _SimulatedLink(self)
         self._links.add(link)
@@ -163,6 +165,17 @@ class SimulatedStation:
         self.update(**situation)  # type: ignore[arg-type]
         for link in list(self._links):
             link.deliver(self._telemetry())
+
+    def drop_link(self) -> None:
+        """End every open link from the Station's side, as when its Wi-Fi blips."""
+        for link in list(self._links):
+            link.end()
+
+    def set_reachable(self, reachable: bool) -> None:
+        """Take the Station off the network (dropping its links) or put it back."""
+        self.reachable = reachable
+        if not reachable:
+            self.drop_link()
 
     def set_situation(self, name: str) -> None:
         """Switch to one of ``SITUATIONS`` and report it right away (unless it is "stale")."""
@@ -254,8 +267,11 @@ class _SimulatedLink:
                 return
             yield item  # type: ignore[misc]
 
-    async def close(self) -> None:
+    def end(self) -> None:
         if self._task:
             self._task.cancel()
         self._station._forget(self)
         self._queue.put_nowait(_DROPPED)
+
+    async def close(self) -> None:
+        self.end()

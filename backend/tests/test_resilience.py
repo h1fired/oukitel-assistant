@@ -1,0 +1,72 @@
+"""Connection resilience: the dashboard gets its link to the Station back by itself."""
+
+from conftest import next_snapshot, online
+
+
+def offline(s: dict) -> bool:
+    return s["connection"] == "offline"
+
+
+def test_after_a_healthy_link_drops_the_station_reconnects_right_away(start_app):
+    app = start_app(battery=70, telemetry_interval_s=2)
+    app.advance(600)
+
+    with app.live() as ws:
+        next_snapshot(ws, online)
+        app.script(lambda s: s.drop_link())
+        next_snapshot(ws, offline)
+        snap = next_snapshot(ws, online)
+
+    assert snap["battery"] == 70
+    assert snap["reconnect"] is None  # no clock time passed: it reconnected without waiting
+
+
+def retry_in(app) -> float:
+    """Seconds until the supervisor tries to reach the Station again, as the snapshot tells it."""
+    snap = app.snapshot()
+    assert snap["connection"] == "offline"
+    assert snap["reconnect"]["phase"] == "waiting"
+    return snap["reconnect"]["retryAt"] / 1000 - app.clock.now()
+
+
+def test_while_the_station_cannot_be_reached_the_retries_back_off(start_app):
+    app = start_app(battery=70)
+    app.script(lambda s: s.set_reachable(False))
+
+    delays = []
+    for _ in range(5):
+        delays.append(retry_in(app))
+        app.advance(delays[-1])
+
+    assert delays[0] > 0
+    assert all(later > earlier for earlier, later in zip(delays, delays[1:]))
+
+    app.script(lambda s: s.set_reachable(True))
+    app.advance(retry_in(app))
+    snap = app.snapshot()
+    assert snap["connection"] == "online"
+    assert snap["reconnect"] is None
+
+
+def test_the_retry_delay_is_capped(start_app):
+    app = start_app()
+    app.script(lambda s: s.set_reachable(False))
+
+    for _ in range(20):
+        delay = retry_in(app)
+        app.advance(delay)
+
+    assert 30 <= delay <= 300
+
+
+def test_a_link_that_keeps_dropping_right_after_it_opens_backs_off_too(start_app):
+    app = start_app()
+
+    delays = []
+    for _ in range(3):
+        app.script(lambda s: s.drop_link())
+        delays.append(retry_in(app))
+        app.advance(delays[-1])
+        assert app.snapshot()["connection"] == "online"
+
+    assert all(later > earlier for earlier, later in zip(delays, delays[1:]))
