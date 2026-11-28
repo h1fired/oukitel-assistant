@@ -31,3 +31,8 @@ platforms (`sensor.py`, `switch.py`, …). Note `coordinator.py` holds the recon
 Re-copy the files above from a newer upstream commit, re-apply the `BASE` path line in the tests,
 bump the commit here, and run `pytest oukitel_protocol/tests`. Do not edit vendored files in place;
 keep local adaptations in our own code.
+
+Our code imports two private names from `discovery.py`: `_broadcast_targets` and
+`_DiscoveryProtocol` (in `oukitel_assistant/lan_gateway.py`). Upstream may rename or change them
+without notice, so check they still exist and behave the same after every re-vendor, and run
+`pytest tests/test_lan_gateway.py`.
