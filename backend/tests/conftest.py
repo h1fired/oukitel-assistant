@@ -7,12 +7,14 @@ through the TestClient's portal.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
@@ -67,10 +69,31 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
         yield start
 
 
+RECEIVE_TIMEOUT_S = 5.0
+
+
+def receive_json(ws: WebSocketTestSession, timeout: float = RECEIVE_TIMEOUT_S) -> Any:
+    """Like ``ws.receive_json()`` but fails the test instead of hanging when nothing arrives.
+
+    Starlette's test session has no receive timeout, so a missing message would block forever.
+    """
+
+    async def receive() -> Any:
+        with anyio.fail_after(timeout):
+            return await ws._send_rx.receive()
+
+    try:
+        message = ws.portal.call(receive)
+    except TimeoutError:
+        raise AssertionError(f"no WebSocket message within {timeout} s") from None
+    ws._raise_on_close(message)
+    return json.loads(message["text"])
+
+
 def next_snapshot(ws: WebSocketTestSession, where: Callable[[dict], bool] = lambda s: True) -> dict:
     """Read WebSocket messages until a snapshot matching `where` arrives (bounded)."""
     for _ in range(50):
-        msg = ws.receive_json()
+        msg = receive_json(ws)
         if msg["type"] == "snapshot" and where(msg["station"]):
             return msg["station"]
     raise AssertionError("no matching snapshot in 50 messages")
