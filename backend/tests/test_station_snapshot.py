@@ -145,13 +145,14 @@ def test_while_charging_the_time_to_full_is_estimated(start_app):
     assert snap["runtimeMin"] is None
 
 
-def test_while_charging_a_plausible_reported_time_to_full_is_used(start_app):
+def test_while_charging_the_reported_remaining_time_is_not_taken_as_time_to_full(start_app):
+    # What the Station's remaining time means while charging is unknown, so it is never shown
     app = start_app(battery=50, ac_input_w=356, port_power={"ac": 100}, reported_remaining_min=110)
 
     snap = app.snapshot()
 
-    assert snap["fullInMin"] == 110
-    assert snap["runtimeIsEstimate"] is False
+    assert snap["fullInMin"] == 120
+    assert snap["runtimeIsEstimate"] is True
 
 
 def test_a_full_battery_has_neither_runtime_nor_time_to_full(start_app):

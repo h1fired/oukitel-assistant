@@ -201,16 +201,15 @@ def _times(
 ) -> tuple[float | None, float | None, bool]:
     """(time left on battery, time to full, whether it is our estimate). One of the two at most.
 
-    The Station-reported remaining time wins; otherwise estimate from the battery capacity:
-    left = capacity x battery % / net discharge, full-in = capacity x missing % / net charge.
+    Time left: the Station-reported remaining time when there is one, otherwise estimated as
+    capacity x battery % / net discharge. Time to full is always estimated, as capacity x
+    missing % / net charge: what the reported remaining time means while charging is unknown.
     """
     if charge_w < 0:
         if reported_min is not None:
             return reported_min, None, False
         return round(capacity_wh * battery / 100 / -charge_w * 60), None, True
     if charge_w > 0 and battery < 100:
-        if reported_min is not None:
-            return None, reported_min, False
         return None, round(capacity_wh * (100 - battery) / 100 / charge_w * 60), True
     return None, None, False
 
