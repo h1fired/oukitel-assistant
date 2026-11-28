@@ -102,6 +102,7 @@ export const copy = {
     alwaysOn: "Always on",
     on: "On",
     off: "Off",
+    voltageSetting: (v: number) => `set to ${v} V`,
   },
   demo: {
     label: "Demo",

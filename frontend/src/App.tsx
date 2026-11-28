@@ -56,7 +56,7 @@ export function App() {
           <h2 className="section-title">{copy.ports}</h2>
           <section className="ports">
             {station.ports.map((p) => (
-              <PortCard key={p.id} port={p} live={live} />
+              <PortCard key={p.id} port={p} live={live} voltageSetting={p.kind === "ac" ? station.outputVoltage : null} />
             ))}
           </section>
         </>

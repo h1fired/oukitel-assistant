@@ -29,7 +29,14 @@ MIGRATIONS: list[str] = [
         mac TEXT NOT NULL
     );
     """,
-    # 2. History store: 10-second raw samples, 1-minute aggregates, daily Energy (kWh = wh / 1000).
+    # 2. Per-Station preferences. A Station without a row uses the defaults.
+    """
+    CREATE TABLE station_preferences (
+        station_id TEXT PRIMARY KEY REFERENCES stations (id),
+        cloud_readings INTEGER NOT NULL DEFAULT 1
+    );
+    """,
+    # 3. History store: 10-second raw samples, 1-minute aggregates, daily Energy (kWh = wh / 1000).
     #    IF NOT EXISTS so it can be renumbered when merged next to another ticket's migration.
     """
     CREATE TABLE IF NOT EXISTS history_raw (

@@ -9,7 +9,9 @@ event loop the app runs on.
 
 It also plays the vendor cloud and the home LAN around the Station. The fake Cloud Account
 lists this Station (plus ``other_cloud_stations``, which are nowhere on the LAN) and accepts
-any credentials unless ``cloud_password`` is set. Discovery by MAC finds the Station at
+any credentials unless ``cloud_password`` is set. Its cloud shadow serves the Readings a real
+p11uve only reports to the cloud (``temp_c``, ``output_voltage``); set ``cloud_available`` to
+False to make the cloud fail, and ``cloud_fetches`` counts the fetches. Discovery by MAC finds the Station at
 ``host`` unless ``discoverable`` is False; a link opens only to the right host.
 """
 
@@ -24,6 +26,7 @@ from .clock import Clock
 from .gateway import (
     CloudAuthError,
     CloudStation,
+    CloudUnavailableError,
     Readings,
     StationRef,
     StationUnreachableError,
@@ -78,6 +81,9 @@ class SimulatedStation:
         cloud_password: str | None = None,
         other_cloud_stations: tuple[CloudStation, ...] = (),
         discoverable: bool = True,
+        temp_c: float = 27,
+        output_voltage: int = AC_VOLTS,
+        cloud_available: bool = True,
     ) -> None:
         self.station_id = station_id
         self.cloud_station = CloudStation(id=station_id, name=name, product_key=product_key, key=key, mac=mac)
@@ -85,6 +91,10 @@ class SimulatedStation:
         self.cloud_password = cloud_password
         self.other_cloud_stations = other_cloud_stations
         self.discoverable = discoverable
+        self.temp_c = temp_c
+        self.output_voltage = output_voltage
+        self.cloud_available = cloud_available
+        self.cloud_fetches = 0
         self._clock = clock
         self._battery = float(battery)
         self._ac_input_w = float(ac_input_w)
@@ -107,6 +117,16 @@ class SimulatedStation:
         if self.cloud_password is not None and password != self.cloud_password:
             raise CloudAuthError("wrong email or password")
         return [self.cloud_station, *self.other_cloud_stations]
+
+    async def cloud_readings(self, region: str, email: str, password: str, station: StationRef) -> Readings:
+        self.cloud_fetches += 1
+        if not self.cloud_available:
+            raise CloudUnavailableError("the cloud is not answering")
+        if self.cloud_password is not None and password != self.cloud_password:
+            raise CloudAuthError("wrong email or password")
+        if station.id != self.station_id:
+            raise CloudUnavailableError(f"no Station {station.id} on the Cloud Account")
+        return {tags.TEMPERATURE: round(self.temp_c), tags.OUTPUT_VOLTAGE: self.output_voltage}
 
     async def discover(self, mac: str) -> str | None:
         return self.host if self.discoverable and mac == self.cloud_station.mac else None
@@ -203,7 +223,7 @@ class SimulatedStation:
             tags.REMAINING_TIME: self._reported_remaining_min,
             tags.TOTAL_INPUT_POWER: round(ac_in + dc_in),
             tags.TOTAL_OUTPUT_POWER: round(output),
-            tags.AC_DATA: {2: w("ac"), 3: AC_VOLTS if ac_on else 0},
+            tags.AC_DATA: {2: w("ac"), 3: self.output_voltage if ac_on else 0},
             tags.USB_DATA: {2: w("usb1"), 3: w("usb2")},
             tags.TYPEC_DATA: {2: w("typec1"), 5: w("typec2")},
             tags.DC_DATA: {2: w("dc"), 3: CAR_VOLTS if dc_on else 0, 4: round(w("dc") / CAR_VOLTS)},
