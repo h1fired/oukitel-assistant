@@ -47,8 +47,8 @@ def _loads(**watts: float) -> dict[str, float]:
     return {port: watts.get(port, 0.0) for port in PORT_IDS}
 
 
-# Ready-made situations for demo mode, so every main-screen state can be shown. "stale" keeps
-# whatever is going on and only stops the Telemetry.
+# Ready-made situations for demo mode, so every main-screen state can be shown. The connection
+# situations ("stale", "offline", "relogin") keep whatever is going on; see ``set_situation``.
 SITUATIONS: dict[str, dict[str, object]] = {
     "charging": dict(battery=47, ac_input_w=450, dc_input_w=0, loads=_loads(ac=96, usb1=7, typec1=18)),
     "full": dict(battery=100, ac_input_w=500, dc_input_w=0, loads=_loads(ac=142, usb1=5, typec1=9)),
@@ -56,6 +56,8 @@ SITUATIONS: dict[str, dict[str, object]] = {
     "low-battery": dict(battery=14, ac_input_w=0, dc_input_w=0, loads=_loads(ac=88, usb1=6, typec1=15)),
     "solar": dict(battery=63, ac_input_w=0, dc_input_w=236, loads=_loads(ac=41, typec1=12)),
     "stale": dict(silent=True),
+    "offline": dict(reachable=False),
+    "relogin": dict(key_rejected=True),
 }
 
 
@@ -100,6 +102,8 @@ class SimulatedStation:
         self.cloud_available = cloud_available
         self.cloud_fetches = 0
         self.key_fetches = 0
+        self._login_expired = False
+        self._rotations = 0
         self._clock = clock
         self._battery = float(battery)
         self._ac_input_w = float(ac_input_w)
@@ -121,13 +125,14 @@ class SimulatedStation:
     async def login(self, region: str, email: str, password: str) -> list[CloudStation]:
         if self.cloud_password is not None and password != self.cloud_password:
             raise CloudAuthError("wrong email or password")
+        self._login_expired = False
         return [self.cloud_station, *self.other_cloud_stations]
 
     async def cloud_readings(self, region: str, email: str, password: str, station: StationRef) -> Readings:
         self.cloud_fetches += 1
         if not self.cloud_available:
             raise CloudUnavailableError("the cloud is not answering")
-        if self.cloud_password is not None and password != self.cloud_password:
+        if self._login_expired or (self.cloud_password is not None and password != self.cloud_password):
             raise CloudAuthError("wrong email or password")
         if station.id != self.station_id:
             raise CloudUnavailableError(f"no Station {station.id} on the Cloud Account")
@@ -137,7 +142,7 @@ class SimulatedStation:
         self.key_fetches += 1
         if not self.cloud_available:
             raise CloudUnavailableError("the cloud is not answering")
-        if self.cloud_password is not None and password != self.cloud_password:
+        if self._login_expired or (self.cloud_password is not None and password != self.cloud_password):
             raise CloudAuthError("wrong email or password")
         if station.id != self.station_id:
             raise CloudUnavailableError(f"no Station {station.id} on the Cloud Account")
@@ -227,16 +232,33 @@ class SimulatedStation:
             self.cloud_station = replace(self.cloud_station, key=key)
         self.drop_link()
 
+    def expire_cloud_login(self) -> None:
+        """Make the cloud reject the stored login until someone logs in again (as after a
+        password change in the WonderFree app)."""
+        self._login_expired = True
+
     def set_situation(self, name: str) -> None:
-        """Switch to one of ``SITUATIONS`` and report it right away (unless it is "stale")."""
+        """Switch to one of ``SITUATIONS`` and report it right away.
+
+        The connection situations keep whatever is going on: "stale" only stops the Telemetry,
+        "offline" takes the Station off the network, "relogin" gives it a new key while the
+        stored Cloud Account login stops working until the owner signs in again.
+        """
         if name not in SITUATIONS:
             raise ValueError(f"unknown situation {name!r}")
         self.situation = name
         situation = SITUATIONS[name]
         if situation.get("silent"):
             self.update(silent=True)
-            return
-        self.push_reading(**situation, ports_on={p: True for p in SWITCHABLE}, silent=False)
+        elif situation.get("reachable") is False:
+            self.set_reachable(False)
+        elif situation.get("key_rejected"):
+            self.expire_cloud_login()
+            self._rotations += 1
+            self.rotate_key(f"{self.cloud_station.key.rstrip('=')}{self._rotations}==")
+        else:
+            self.reachable = True
+            self.push_reading(**situation, ports_on={p: True for p in SWITCHABLE}, silent=False)
 
     # ---- internals -------------------------------------------------------
     def _port_w(self, port: str) -> float:
