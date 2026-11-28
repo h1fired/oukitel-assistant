@@ -3,6 +3,11 @@
 It produces believable Telemetry on the injected Clock and is scriptable: tests (or the demo
 wiring) change its situation with ``update`` and push an immediate Reading with
 ``push_reading``. All methods must be called on the event loop the app runs on.
+
+It also plays the vendor cloud and the home LAN around the Station. The fake Cloud Account
+lists this Station (plus ``other_cloud_stations``, which are nowhere on the LAN) and accepts
+any credentials unless ``cloud_password`` is set. Discovery by MAC finds the Station at
+``host`` unless ``discoverable`` is False; a link opens only to the right host.
 """
 
 from __future__ import annotations
@@ -13,7 +18,13 @@ from collections.abc import AsyncIterator
 
 from . import tags
 from .clock import Clock
-from .gateway import Readings, StationRef
+from .gateway import (
+    CloudAuthError,
+    CloudStation,
+    Readings,
+    StationRef,
+    StationUnreachableError,
+)
 
 _DROPPED = object()
 
@@ -30,11 +41,22 @@ class SimulatedStation:
         telemetry_interval_s: float = 2.0,
         load_jitter_w: float = 0,
         seed: int | None = None,
-        ref: StationRef | None = None,
+        station_id: str = "a0b1c2d3e4f5",
+        name: str = "Demo Station",
+        product_key: str = "p11uve",
+        mac: str = "a0b1c2d3e4f5",
+        host: str = "192.168.1.50",
+        key: str = "c2ltdWxhdGVkLWtleQ==",
+        cloud_password: str | None = None,
+        other_cloud_stations: tuple[CloudStation, ...] = (),
+        discoverable: bool = True,
     ) -> None:
-        self.ref = ref or StationRef(
-            id="demo", name="Demo Station", model="P1000E Plus", host="simulated", key=""
-        )
+        self.station_id = station_id
+        self.cloud_station = CloudStation(id=station_id, name=name, product_key=product_key, key=key, mac=mac)
+        self.host = host
+        self.cloud_password = cloud_password
+        self.other_cloud_stations = other_cloud_stations
+        self.discoverable = discoverable
         self._clock = clock
         self._battery = float(battery)
         self._input_w = float(input_w)
@@ -47,7 +69,17 @@ class SimulatedStation:
         self._links: set[_SimulatedLink] = set()
 
     # ---- Station gateway -------------------------------------------------
+    async def login(self, region: str, email: str, password: str) -> list[CloudStation]:
+        if self.cloud_password is not None and password != self.cloud_password:
+            raise CloudAuthError("wrong email or password")
+        return [self.cloud_station, *self.other_cloud_stations]
+
+    async def discover(self, mac: str) -> str | None:
+        return self.host if self.discoverable and mac == self.cloud_station.mac else None
+
     async def open_link(self, station: StationRef) -> _SimulatedLink:
+        if station.host != self.host or station.key != self.cloud_station.key:
+            raise StationUnreachableError(f"no Station answered at {station.host}")
         link = _SimulatedLink(self)
         self._links.add(link)
         link.deliver(self._telemetry())  # a Station reports everything right after connect

@@ -8,15 +8,19 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
+from typing import Any, TypeVar
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from .clock import Clock
 from .db import open_database
 from .gateway import StationGateway, StationRef
+from .onboarding import Onboarding, OnboardingError
+from .settings import SettingsStore, model_name
 from .snapshot import StationSnapshot, to_json
 from .supervisor import StationSupervisor
 
@@ -26,31 +30,82 @@ def create_app(
     gateway: StationGateway,
     clock: Clock,
     db_path: Path,
-    stations: Sequence[StationRef],
     frontend_dist: Path | None = None,
+    demo: bool = False,
 ) -> FastAPI:
-    supervisors = {s.id: StationSupervisor(s, gateway, clock) for s in stations}
+    """The Stations to supervise come from the Station registry: on startup the app reconnects
+    to every registered Station, and onboarding adds new ones while it runs."""
+    supervisors: dict[str, StationSupervisor] = {}
+    listeners: list[Callable[[StationSnapshot], None]] = []
+
+    def broadcast(snapshot: StationSnapshot) -> None:
+        for listener in list(listeners):
+            listener(snapshot)
+
+    async def supervise(station: StationRef) -> None:
+        if (old := supervisors.pop(station.id, None)) is not None:
+            await old.stop()
+        sup = StationSupervisor(station, gateway, clock)
+        sup.subscribe(broadcast)
+        supervisors[station.id] = sup
+        await sup.start()
+        broadcast(sup.snapshot)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.db = open_database(db_path)
-        for sup in supervisors.values():
-            await sup.start()
+        db = open_database(db_path)
+        app.state.settings = SettingsStore(db)
+        app.state.onboarding = Onboarding(gateway, app.state.settings, supervise)
+        for station in app.state.settings.stations():
+            await supervise(station)
         try:
             yield
         finally:
             for sup in supervisors.values():
                 await sup.stop()
-            app.state.db.close()
+            db.close()
 
     app = FastAPI(title="Oukitel Assistant", lifespan=lifespan)
+
+    def settings() -> SettingsStore:
+        return app.state.settings
+
+    @app.get("/api/app")
+    def app_state() -> dict[str, Any]:
+        """Whether onboarding is done, and the registered Stations."""
+        stations = settings().stations()
+        return {
+            "onboarded": bool(stations),
+            "demo": demo,
+            "stations": [_station_json(s) for s in stations],
+        }
+
+    async def onboarding_step(step: Awaitable[T]) -> T:
+        try:
+            return await step
+        except OnboardingError as e:
+            raise HTTPException(e.status, detail={"code": e.code, "message": e.message}) from None
+
+    @app.post("/api/onboarding/cloud-login")
+    async def cloud_login(body: CloudLogin) -> dict[str, Any]:
+        """Log in to the Cloud Account and list its Stations (keys stay on the server)."""
+        onboarding: Onboarding = app.state.onboarding
+        stations = await onboarding_step(onboarding.cloud_login(body.region, body.email, body.password))
+        return {"stations": [{"id": s.id, "name": s.name, "model": model_name(s.product_key)} for s in stations]}
+
+    @app.post("/api/onboarding/station")
+    async def add_station(body: AddStation) -> dict[str, Any]:
+        """Find the Station on the LAN (or use ``host``), connect to it and register it."""
+        onboarding: Onboarding = app.state.onboarding
+        station = await onboarding_step(onboarding.add_station(body.stationId, body.name, body.host))
+        return {"station": _station_json(station)}
 
     @app.websocket("/ws")
     async def live(ws: WebSocket) -> None:
         """Push ``{type: "snapshot", station}`` for every Station on connect and on every change."""
         await ws.accept()
         outbox: asyncio.Queue[StationSnapshot] = asyncio.Queue()
-        unsubscribes = [sup.subscribe(outbox.put_nowait) for sup in supervisors.values()]
+        listeners.append(outbox.put_nowait)
         for sup in supervisors.values():
             outbox.put_nowait(sup.snapshot)
 
@@ -70,10 +125,28 @@ def create_app(
         finally:
             for task in tasks:
                 task.cancel()
-            for unsubscribe in unsubscribes:
-                unsubscribe()
+            listeners.remove(outbox.put_nowait)
 
     if frontend_dist is not None and (frontend_dist / "index.html").is_file():
         app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="frontend")
 
     return app
+
+
+T = TypeVar("T")
+
+
+class CloudLogin(BaseModel):
+    region: str
+    email: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+
+
+class AddStation(BaseModel):
+    stationId: str | None = None
+    name: str | None = None
+    host: str | None = None
+
+
+def _station_json(station: StationRef) -> dict[str, Any]:
+    return {"id": station.id, "name": station.name, "model": station.model, "host": station.host}
