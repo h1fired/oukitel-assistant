@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from .alerts import Alert, AlertsEngine, AlertStore, Notifier
 from .alerts import to_json as alert_json
 from .clock import Clock
+from .cloud_readings import CloudReadingsPoller
 from .db import open_database
 from .gateway import StationGateway, StationRef
 from .onboarding import Onboarding, OnboardingError
@@ -61,9 +62,9 @@ def create_app(
             await old.stop()
         if (old_engine := alert_engines.pop(station.id, None)) is not None:
             await old_engine.stop()
-        sup = StationSupervisor(station, gateway, clock)
+        sup = StationSupervisor(station, gateway, clock, cloud=cloud_poller(station))
         engine = AlertsEngine(
-            station.id, clock, app.state.alerts, channels, lambda: settings().low_battery_pct(station.id)
+            station.id, clock, app.state.alerts, channels, lambda: settings().preferences(station.id).low_battery_pct
         )
         sup.subscribe(broadcast)
         sup.subscribe(engine.observe)
@@ -72,6 +73,12 @@ def create_app(
         await sup.start()
         broadcast(sup.snapshot)
         engine.observe(sup.snapshot)
+
+    def cloud_poller(station: StationRef) -> CloudReadingsPoller | None:
+        store: SettingsStore = app.state.settings
+        if not store.preferences(station.id).cloud_readings:
+            return None
+        return CloudReadingsPoller(gateway, clock, store.cloud_account)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

@@ -46,7 +46,10 @@ export interface StationSnapshot {
   /** The time shown is the dashboard's own estimate; the UI marks it with "≈". */
   runtimeIsEstimate: boolean;
   status: Status;
+  /** °C. Cloud-only Reading: null when cloud fetching is off, failing, or the value is too old. */
   tempC: number | null;
+  /** AC output-voltage setting, V. Cloud-only Reading, null like `tempC`. */
+  outputVoltage: number | null;
   ports: Port[];
 }
 

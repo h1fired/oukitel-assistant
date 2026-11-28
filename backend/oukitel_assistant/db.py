@@ -29,8 +29,14 @@ MIGRATIONS: list[str] = [
         mac TEXT NOT NULL
     );
     """,
-    # 2. Alerts (ticket #6): the recent-Alerts feed, and per-Station preferences (name -> JSON
-    #    value; the low-battery threshold is the first, the settings panel writes it).
+    # 2. Per-Station preferences. A Station without a row uses the defaults.
+    """
+    CREATE TABLE station_preferences (
+        station_id TEXT PRIMARY KEY REFERENCES stations (id),
+        cloud_readings INTEGER NOT NULL DEFAULT 1
+    );
+    """,
+    # 3. Alerts (ticket #6): the recent-Alerts feed, and the low-battery threshold preference.
     """
     CREATE TABLE alerts (
         id INTEGER PRIMARY KEY,
@@ -42,12 +48,7 @@ MIGRATIONS: list[str] = [
         ended_at REAL
     );
     CREATE INDEX alerts_by_station ON alerts (station_id, at);
-    CREATE TABLE station_preferences (
-        station_id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        value TEXT NOT NULL,
-        PRIMARY KEY (station_id, name)
-    );
+    ALTER TABLE station_preferences ADD COLUMN low_battery_pct REAL NOT NULL DEFAULT 20;
     """,
 ]
 
