@@ -1,0 +1,33 @@
+/* Settings panel: a sheet over the main screen (uses the onboarding form styles for inputs). */
+
+.sheet-backdrop { place-items: start center; overflow-y: auto; }
+.sheet {
+  width: 100%; max-width: 480px; margin: 24px 0; display: grid; gap: 4px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--shadow);
+}
+.sheet-head { display: flex; justify-content: space-between; align-items: center; padding: 18px 20px 6px; }
+.sheet-head h2 { font-size: 18px; font-weight: 700; }
+.sheet-head .icon-btn { font-size: 20px; line-height: 1; }
+.sheet-section { display: grid; gap: 14px; padding: 14px 20px 20px; margin: 0; }
+.sheet-section + .sheet-section { border-top: 1px solid var(--border); }
+.sheet-section h3 { font-size: 15px; font-weight: 600; }
+
+.set-hint { margin: 0; color: var(--muted); font-size: 13px; }
+.set-error { margin: 0; color: var(--low); font-size: 13px; }
+.wz-input[aria-invalid="true"] { border-color: var(--low); }
+.set-inline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.set-number { display: inline-flex; align-items: center; gap: 8px; }
+.set-number .wz-input { width: 8.5em; }
+.set-unit { color: var(--muted); font-size: 14px; }
+.link-btn { border: 0; background: transparent; color: var(--out); cursor: pointer; padding: 0; font-size: 13px; }
+.link-btn:hover { text-decoration: underline; }
+.set-switch { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.set-switch > div { display: grid; gap: 4px; }
+.set-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.set-actions .wz-btn { min-width: 7em; }
+.set-done { color: var(--in); font-size: 14px; font-weight: 600; }
+
+@media (max-width: 520px) {
+  .sheet-backdrop { padding: 0; }
+  .sheet { margin: 0; min-height: 100vh; min-height: 100dvh; border-radius: 0; border: 0; align-content: start; }
+}

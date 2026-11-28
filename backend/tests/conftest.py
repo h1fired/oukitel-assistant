@@ -96,8 +96,8 @@ class Harness:
         return self.client.websocket_connect("/ws")
 
     def set_station_preferences(self, **prefs: Any) -> None:
-        """Change the Station's preferences in the Settings store; they apply from the next
-        ``restart``. (Stand-in until the settings API exists.)"""
+        """Change the Station's preferences in the Settings store directly, bypassing
+        ``PUT /api/settings``; they apply from the next ``restart``."""
         store = self.client.app.state.settings
         sid = self.station.station_id
         store.save_preferences(sid, replace(store.preferences(sid), **prefs))
