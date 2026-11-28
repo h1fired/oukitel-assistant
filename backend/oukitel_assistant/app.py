@@ -63,7 +63,7 @@ def create_app(
             await old.stop()
         if (old_engine := alert_engines.pop(station.id, None)) is not None:
             await old_engine.stop()
-        sup = StationSupervisor(station, gateway, clock, cloud=cloud_poller(station))
+        sup = StationSupervisor(station, gateway, clock, app.state.settings, cloud=cloud_poller(station))
         engine = AlertsEngine(
             station.id, clock, app.state.alerts, channels, lambda: settings().preferences(station.id).low_battery_pct
         )
@@ -132,6 +132,15 @@ def create_app(
         onboarding: Onboarding = app.state.onboarding
         station = await onboarding_step(onboarding.add_station(body.stationId, body.name, body.host))
         return {"station": _station_json(station)}
+
+    @app.put("/api/settings/cloud-account")
+    async def update_cloud_account(body: CloudLogin) -> dict[str, Any]:
+        """Check new Cloud Account credentials by logging in, then store and use them."""
+        onboarding: Onboarding = app.state.onboarding
+        await onboarding_step(onboarding.cloud_login(body.region, body.email, body.password))
+        for sup in supervisors.values():
+            sup.credentials_changed()
+        return {"cloudAccount": {"region": body.region, "email": body.email}}
 
     @app.get("/api/stations/{station_id}")
     def station_snapshot(station_id: str) -> dict[str, Any]:

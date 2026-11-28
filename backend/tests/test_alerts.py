@@ -161,9 +161,9 @@ def test_station_silent_for_over_two_minutes_raises_offline(start_app):
     assert offline["active"] is False
 
 
-def test_station_unreachable_for_over_two_minutes_raises_offline(start_app):
+def test_station_unreachable_after_a_restart_raises_offline_two_minutes_later(start_app):
     app = start_app(battery=70, ac_input_w=400, loads={"ac": 100})
-    app.station.host = "192.168.1.99"  # it moved; nothing answers where it used to be
+    app.script(lambda s: s.set_reachable(False))
     app.restart()
 
     app.advance(119)
@@ -171,6 +171,37 @@ def test_station_unreachable_for_over_two_minutes_raises_offline(start_app):
 
     app.advance(2)
     assert kinds(app.alerts()) == ["station-offline"]
+
+
+def test_station_off_the_network_for_over_two_minutes_raises_offline(start_app):
+    app = start_app(battery=70, ac_input_w=400, loads={"ac": 100}, telemetry_interval_s=2)
+    app.advance(10)
+    last_heard = START + 10
+    app.script(lambda s: s.set_reachable(False))  # its link drops and reconnecting fails
+
+    app.advance(119)
+    assert app.alerts() == []
+
+    app.advance(2)
+    [offline] = app.alerts()
+    assert offline["kind"] == "station-offline"
+    assert offline["at"] == (last_heard + 120) * 1000
+
+    app.script(lambda s: s.set_reachable(True))
+    app.advance(app.snapshot()["reconnect"]["retryAt"] / 1000 - app.clock.now())
+    assert app.snapshot()["connection"] == "online"
+    [offline] = app.alerts()
+    assert offline["active"] is False
+
+
+def test_a_dropped_link_that_reconnects_at_once_raises_nothing(start_app):
+    app = start_app(battery=70, ac_input_w=400, loads={"ac": 100}, telemetry_interval_s=2)
+    app.advance(600)
+
+    app.script(lambda s: s.drop_link())
+    app.advance(300)
+
+    assert app.alerts() == []
 
 
 def test_battery_full_fires_once_when_it_reaches_one_hundred(start_app):

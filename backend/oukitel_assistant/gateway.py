@@ -56,6 +56,10 @@ class StationUnreachableError(GatewayError):
     """No Station answered at that host, or it refused the key."""
 
 
+class StationKeyRejectedError(StationUnreachableError):
+    """The Station answered but refused the key (it changed, e.g. after the Station was re-bound)."""
+
+
 class StationLink(Protocol):
     """An open connection to one Station."""
 
@@ -93,10 +97,21 @@ class StationGateway(Protocol):
         """
         ...
 
+    async def fetch_key(self, region: str, email: str, password: str, station: StationRef) -> str:
+        """Log in to the Cloud Account and get ``station``'s current key from the cloud.
+
+        Raises CloudAuthError or CloudUnavailableError.
+        """
+        ...
+
     async def discover(self, mac: str) -> str | None:
         """Find a Station on the LAN by MAC; returns its host, or None when nothing answers."""
         ...
 
     async def open_link(self, station: StationRef) -> StationLink:
-        """Connect to a Station at ``station.host``. Raises StationUnreachableError."""
+        """Connect to a Station at ``station.host``.
+
+        Raises StationKeyRejectedError when it refuses ``station.key``, otherwise
+        StationUnreachableError.
+        """
         ...

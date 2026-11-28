@@ -16,12 +16,28 @@ from . import tags
 from .gateway import Readings, StationRef
 from .models import ControlSpec, Model, PortKind, PortSpec
 
+# online: the link is up and Telemetry flows. stale: the link is up but the Station is silent.
+# offline: there is no link; ``StationState.reconnect`` says how getting it back is going.
 Connection = Literal["online", "stale", "offline"]
 Status = Literal["no-data", "low-battery", "on-battery", "full", "charging", "idle"]
 
 DEFAULT_LOW_BATTERY_PCT = 20
 # Cloud-only Readings older than this (three missed 5-minute polls) are hidden, not shown stale.
 CLOUD_STALE_AFTER_S = 900.0
+
+
+# connecting: an attempt to open the link is under way. waiting: the next attempt is due at
+# ``retry_at``. needs-login: the Station rejects its key and the stored Cloud Account could not
+# get a working one, so the owner has to sign in again (the link is still retried at ``retry_at``).
+ReconnectPhase = Literal["connecting", "waiting", "needs-login"]
+
+
+@dataclass(frozen=True)
+class Reconnect:
+    """How getting the link back is going, while the Station is offline."""
+
+    phase: ReconnectPhase
+    retry_at: float | None = None  # seconds since epoch of the next attempt
 
 
 @dataclass(frozen=True)
@@ -31,6 +47,7 @@ class StationState:
     readings: Mapping[int, object] = field(default_factory=dict)
     connection: Connection = "offline"
     last_update: float = 0.0  # seconds since epoch of the last Telemetry; 0 = never
+    reconnect: Reconnect | None = None  # only while offline
     # Readings the Station reports only to the vendor cloud, and when they were last fetched.
     cloud_readings: Mapping[int, object] = field(default_factory=dict)
     cloud_update: float = 0.0  # 0 = never
@@ -38,7 +55,9 @@ class StationState:
 
 def fold(state: StationState, readings: Readings, now: float) -> StationState:
     """Apply a batch of Readings that arrived at ``now``. Struct tags are replaced whole."""
-    return replace(state, readings={**state.readings, **readings}, connection="online", last_update=now)
+    return replace(
+        state, readings={**state.readings, **readings}, connection="online", last_update=now, reconnect=None
+    )
 
 
 def fold_cloud(state: StationState, readings: Readings, now: float) -> StationState:
@@ -55,6 +74,17 @@ def cloud_failed(state: StationState, now: float) -> StationState:
 
 def went_offline(state: StationState) -> StationState:
     return replace(state, connection="offline")
+
+
+def reconnecting(state: StationState, reconnect: Reconnect) -> StationState:
+    return replace(state, connection="offline", reconnect=reconnect)
+
+
+def link_up(state: StationState, now: float, stale_after_s: float) -> StationState:
+    """The link is (back) up. Until Telemetry arrives on it, the last Readings count as current
+    only if they are younger than ``stale_after_s``; older ones (or none) make the Station stale."""
+    fresh = state.last_update > 0 and now - state.last_update < stale_after_s
+    return replace(state, connection="online" if fresh else "stale", reconnect=None)
 
 
 def went_stale(state: StationState) -> StationState:
@@ -87,6 +117,7 @@ class StationSnapshot:
     name: str
     model: str
     connection: Connection
+    reconnect: Reconnect | None
     last_update: float
     battery: float
     ac_input_w: float
@@ -134,6 +165,7 @@ def derive(
         name=station.name,
         model=station.model or model.name,
         connection=state.connection,
+        reconnect=state.reconnect,
         last_update=state.last_update,
         battery=battery,
         ac_input_w=ac_input_w,
@@ -220,6 +252,7 @@ def to_json(snapshot: StationSnapshot) -> dict[str, Any]:
         "name": snapshot.name,
         "model": snapshot.model,
         "connection": snapshot.connection,
+        "reconnect": _reconnect_json(snapshot.reconnect),
         "lastUpdate": round(snapshot.last_update * 1000),
         "battery": snapshot.battery,
         "acInputW": snapshot.ac_input_w,
@@ -237,6 +270,13 @@ def to_json(snapshot: StationSnapshot) -> dict[str, Any]:
         "ports": [_port_json(p) for p in snapshot.ports],
         "controls": {c.spec.id: _control_json(c) for c in snapshot.controls},
     }
+
+
+def _reconnect_json(reconnect: Reconnect | None) -> dict[str, Any] | None:
+    if reconnect is None:
+        return None
+    retry_at = None if reconnect.retry_at is None else round(reconnect.retry_at * 1000)
+    return {"phase": reconnect.phase, "retryAt": retry_at}
 
 
 def _port_json(port: Port) -> dict[str, Any]:

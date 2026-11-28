@@ -69,6 +69,9 @@ export const api = {
     call<{ station: RegisteredStation }>("/api/onboarding/station", { body }),
   /** Recent Alerts, newest first. */
   alerts: (stationId: string) => call<{ alerts: Alert[] }>(`/api/stations/${encodeURIComponent(stationId)}/alerts`),
+  /** New Cloud Account credentials, checked by logging in; the Station retries with them at once. */
+  updateCloudAccount: (body: { region: Region; email: string; password: string }) =>
+    call<{ cloudAccount: { region: Region; email: string } }>("/api/settings/cloud-account", { method: "PUT", body }),
   /** Fails with ApiError "confirmation-required" (409) for an unconfirmed Guarded Control. */
   control: (stationId: string, body: { control: string; value: unknown; confirmed?: boolean }) =>
     call<ControlResult>(`/api/stations/${encodeURIComponent(stationId)}/controls`, { body }),

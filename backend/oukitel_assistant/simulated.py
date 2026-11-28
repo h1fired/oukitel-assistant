@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import random
 from collections.abc import AsyncIterator, Mapping
+from dataclasses import replace
 
 from . import tags
 from .clock import Clock
@@ -32,6 +33,7 @@ from .gateway import (
     CloudStation,
     CloudUnavailableError,
     Readings,
+    StationKeyRejectedError,
     StationRef,
     StationUnreachableError,
 )
@@ -49,8 +51,8 @@ def _loads(**watts: float) -> dict[str, float]:
     return {port: watts.get(port, 0.0) for port in PORT_IDS}
 
 
-# Ready-made situations for demo mode, so every main-screen state can be shown. "stale" keeps
-# whatever is going on and only stops the Telemetry.
+# Ready-made situations for demo mode, so every main-screen state can be shown. The connection
+# situations ("stale", "offline", "relogin") keep whatever is going on; see ``set_situation``.
 SITUATIONS: dict[str, dict[str, object]] = {
     "charging": dict(battery=47, ac_input_w=450, dc_input_w=0, loads=_loads(ac=96, usb1=7, typec1=18)),
     "full": dict(battery=100, ac_input_w=500, dc_input_w=0, loads=_loads(ac=142, usb1=5, typec1=9)),
@@ -58,6 +60,8 @@ SITUATIONS: dict[str, dict[str, object]] = {
     "low-battery": dict(battery=14, ac_input_w=0, dc_input_w=0, loads=_loads(ac=88, usb1=6, typec1=15)),
     "solar": dict(battery=63, ac_input_w=0, dc_input_w=236, loads=_loads(ac=41, typec1=12)),
     "stale": dict(silent=True),
+    "offline": dict(reachable=False),
+    "relogin": dict(key_rejected=True),
 }
 
 
@@ -96,10 +100,15 @@ class SimulatedStation:
         self.cloud_password = cloud_password
         self.other_cloud_stations = other_cloud_stations
         self.discoverable = discoverable
+        self.reachable = True
+        self._key = key  # what the Station itself accepts
         self.temp_c = temp_c
         self.output_voltage = output_voltage
         self.cloud_available = cloud_available
         self.cloud_fetches = 0
+        self.key_fetches = 0
+        self._login_expired = False
+        self._rotations = 0
         self.rejects_writes = rejects_writes
         self._clock = clock
         self._battery = float(battery)
@@ -126,27 +135,42 @@ class SimulatedStation:
     async def login(self, region: str, email: str, password: str) -> list[CloudStation]:
         if self.cloud_password is not None and password != self.cloud_password:
             raise CloudAuthError("wrong email or password")
+        self._login_expired = False
         return [self.cloud_station, *self.other_cloud_stations]
 
     async def cloud_readings(self, region: str, email: str, password: str, station: StationRef) -> Readings:
         self.cloud_fetches += 1
         if not self.cloud_available:
             raise CloudUnavailableError("the cloud is not answering")
-        if self.cloud_password is not None and password != self.cloud_password:
+        if self._login_expired or (self.cloud_password is not None and password != self.cloud_password):
             raise CloudAuthError("wrong email or password")
         if station.id != self.station_id:
             raise CloudUnavailableError(f"no Station {station.id} on the Cloud Account")
         return {tags.TEMPERATURE: round(self.temp_c), tags.OUTPUT_VOLTAGE: self.output_voltage}
 
+    async def fetch_key(self, region: str, email: str, password: str, station: StationRef) -> str:
+        self.key_fetches += 1
+        if not self.cloud_available:
+            raise CloudUnavailableError("the cloud is not answering")
+        if self._login_expired or (self.cloud_password is not None and password != self.cloud_password):
+            raise CloudAuthError("wrong email or password")
+        if station.id != self.station_id:
+            raise CloudUnavailableError(f"no Station {station.id} on the Cloud Account")
+        return self.cloud_station.key
+
     async def discover(self, mac: str) -> str | None:
-        return self.host if self.discoverable and mac == self.cloud_station.mac else None
+        found = self.reachable and self.discoverable and mac == self.cloud_station.mac
+        return self.host if found else None
 
     async def open_link(self, station: StationRef) -> _SimulatedLink:
-        if station.host != self.host or station.key != self.cloud_station.key:
+        if not self.reachable or station.host != self.host:
             raise StationUnreachableError(f"no Station answered at {station.host}")
+        if station.key != self._key:
+            raise StationKeyRejectedError(f"the Station at {station.host} refused the key")
         link = _SimulatedLink(self)
         self._links.add(link)
-        link.deliver(self._telemetry())  # a Station reports everything right after connect
+        if not self._silent:  # a Station reports everything right after connect, unless it is silent
+            link.deliver(self._telemetry())
         link.start_telemetry()
         return link
 
@@ -197,16 +221,57 @@ class SimulatedStation:
         for link in list(self._links):
             link.deliver(self._telemetry())
 
+    def drop_link(self) -> None:
+        """End every open link from the Station's side, as when its Wi-Fi blips."""
+        for link in list(self._links):
+            link.end()
+
+    def set_reachable(self, reachable: bool) -> None:
+        """Take the Station off the network (dropping its links) or put it back."""
+        self.reachable = reachable
+        if not reachable:
+            self.drop_link()
+
+    def move_to(self, host: str) -> None:
+        """Give the Station a new LAN address (as a DHCP change would), dropping its links."""
+        self.host = host
+        self.drop_link()
+
+    def rotate_key(self, key: str, *, cloud_knows: bool = True) -> None:
+        """Give the Station a new key (as re-binding it would), dropping its links. The cloud
+        hands out the new key unless ``cloud_knows`` is False."""
+        self._key = key
+        if cloud_knows:
+            self.cloud_station = replace(self.cloud_station, key=key)
+        self.drop_link()
+
+    def expire_cloud_login(self) -> None:
+        """Make the cloud reject the stored login until someone logs in again (as after a
+        password change in the WonderFree app)."""
+        self._login_expired = True
+
     def set_situation(self, name: str) -> None:
-        """Switch to one of ``SITUATIONS`` and report it right away (unless it is "stale")."""
+        """Switch to one of ``SITUATIONS`` and report it right away.
+
+        The connection situations keep whatever is going on: "stale" only stops the Telemetry,
+        "offline" takes the Station off the network, "relogin" gives it a new key while the
+        stored Cloud Account login stops working until the owner signs in again.
+        """
         if name not in SITUATIONS:
             raise ValueError(f"unknown situation {name!r}")
         self.situation = name
         situation = SITUATIONS[name]
         if situation.get("silent"):
             self.update(silent=True)
-            return
-        self.push_reading(**situation, ports_on={p: True for p in SWITCHABLE}, silent=False)
+        elif situation.get("reachable") is False:
+            self.set_reachable(False)
+        elif situation.get("key_rejected"):
+            self.expire_cloud_login()
+            self._rotations += 1
+            self.rotate_key(f"{self.cloud_station.key.rstrip('=')}{self._rotations}==")
+        else:
+            self.reachable = True
+            self.push_reading(**situation, ports_on={p: True for p in SWITCHABLE}, silent=False)
 
     # ---- internals -------------------------------------------------------
     def _write(self, tag: int, value: int | bool) -> None:
@@ -317,9 +382,12 @@ class _SimulatedLink:
                 return
             yield item  # type: ignore[misc]
 
-    async def close(self) -> None:
+    def end(self) -> None:
         self._closed = True
         if self._task:
             self._task.cancel()
         self._station._forget(self)
         self._queue.put_nowait(_DROPPED)
+
+    async def close(self) -> None:
+        self.end()

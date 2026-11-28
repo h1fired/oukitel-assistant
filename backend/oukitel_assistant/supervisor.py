@@ -3,9 +3,10 @@
 It opens a link through the Station gateway, folds incoming Readings into the Station state,
 derives the Station snapshot from it (with the Station's Model) and publishes every change to its listeners (the WebSocket today; History and Alerts
 later). A Station that stays connected but sends no Telemetry for ``STALE_AFTER_S`` is marked
-stale. When given a ``CloudReadingsPoller`` it also folds in the cloud-only Readings it fetches.
-It executes Controls and confirms them (see ``apply_control``). Reconnect with backoff,
-rediscovery and key refresh belong here too and arrive with later tickets.
+stale (the link is up, the Station is silent), as opposed to offline (no link). Whenever there is
+no link, the ``Reconnector`` gets it back (backoff, rediscovery, key refresh). When given a
+``CloudReadingsPoller`` it also folds in the cloud-only Readings it fetches; that polling runs
+independently of the link. It executes Controls and confirms them (see ``apply_control``).
 """
 
 from __future__ import annotations
@@ -21,13 +22,17 @@ from .cloud_readings import CloudReadingsPoller
 from .controls import ControlError, plan
 from .gateway import GatewayError, StationGateway, StationLink, StationRef
 from .models import model_for
+from .reconnect import Reconnector, StationRegistry
 from .snapshot import (
+    Reconnect,
     StationSnapshot,
     StationState,
     cloud_failed,
     derive,
     fold,
     fold_cloud,
+    link_up,
+    reconnecting,
     went_offline,
     went_stale,
 )
@@ -48,6 +53,7 @@ class StationSupervisor:
         station: StationRef,
         gateway: StationGateway,
         clock: Clock,
+        registry: StationRegistry,
         cloud: CloudReadingsPoller | None = None,  # None: cloud fetching is off for this Station
     ) -> None:
         self._station = station
@@ -60,7 +66,8 @@ class StationSupervisor:
         self._listeners: list[Listener] = []
         self._link: StationLink | None = None
         self._tasks: list[asyncio.Task[None]] = []
-        self._telemetry_arrived = asyncio.Event()
+        self._went_online = asyncio.Event()
+        self._reconnector = Reconnector(gateway, registry, clock, self._reconnecting)
         # Controls waiting for their confirmation: (tag, expected raw value, outcome)
         self._pending: list[tuple[int, object, asyncio.Future[bool]]] = []
 
@@ -73,9 +80,13 @@ class StationSupervisor:
         self._listeners.append(listener)
         return lambda: self._listeners.remove(listener)
 
+    def credentials_changed(self) -> None:
+        """The Cloud Account credentials were updated; if the Station needs them, use them now."""
+        self._reconnector.credentials_changed()
+
     async def start(self) -> None:
         self._tasks = [
-            asyncio.create_task(self._run(), name=f"supervisor:{self._station.id}"),
+            asyncio.create_task(self._keep_link(), name=f"link:{self._station.id}"),
             asyncio.create_task(self._watch_staleness(), name=f"staleness:{self._station.id}"),
         ]
         if self._cloud is not None:
@@ -86,26 +97,33 @@ class StationSupervisor:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-        if self._link:
-            await self._link.close()
 
-    async def _run(self) -> None:
-        try:
-            self._link = await self._gateway.open_link(self._station)
-            async for readings in self._link.readings():
-                self._apply(fold(self._state, readings, self._clock.now()))
-                self._telemetry_arrived.set()
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # reconnect with backoff arrives with the connection-resilience ticket
-            _LOGGER.exception("link to station %s failed", self._station.id)
-        self._apply(went_offline(self._state))
+    async def _keep_link(self) -> None:
+        """Connect, fold Telemetry into the state until the link drops, and start over."""
+        while True:
+            self._station, self._link = await self._reconnector.connect(self._station)
+            self._apply(link_up(self._state, self._clock.now(), STALE_AFTER_S))
+            try:
+                async for readings in self._link.readings():
+                    self._apply(fold(self._state, readings, self._clock.now()))
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - a broken link is just a dropped link
+                _LOGGER.warning("link to station %s broke: %s", self._station.id, e)
+            finally:
+                link, self._link = self._link, None
+                await link.close()
+            _LOGGER.info("link to station %s dropped", self._station.id)
+            self._apply(went_offline(self._state))
+
+    def _reconnecting(self, reconnect: Reconnect) -> None:
+        self._apply(reconnecting(self._state, reconnect))
 
     async def _watch_staleness(self) -> None:
         """Mark the Station stale once no Telemetry has arrived for ``STALE_AFTER_S``."""
         while True:
-            await self._telemetry_arrived.wait()
-            self._telemetry_arrived.clear()
+            await self._went_online.wait()
+            self._went_online.clear()
             while self._state.connection == "online":
                 silent_for = self._clock.now() - self._state.last_update
                 if silent_for >= STALE_AFTER_S:
@@ -186,6 +204,8 @@ class StationSupervisor:
     def _apply(self, state: StationState) -> None:
         self._settle_pending(state)
         self._state = state
+        if state.connection == "online":
+            self._went_online.set()
         snapshot = derive(self._station, self._model, state)
         if snapshot == self._snapshot:
             return

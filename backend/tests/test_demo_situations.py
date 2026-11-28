@@ -1,6 +1,8 @@
 """Demo mode: the Simulated Station's situations can be picked through the API."""
 
-SITUATIONS = ["charging", "full", "outage", "low-battery", "solar", "stale"]
+from conftest import CREDENTIALS
+
+SITUATIONS = ["charging", "full", "outage", "low-battery", "solar", "stale", "offline", "relogin"]
 
 
 def pick(app, situation: str):
@@ -113,3 +115,28 @@ def test_leaving_stale_brings_telemetry_back_at_once(start_app):
     assert snap["connection"] == "online"
     assert snap["status"] == "on-battery"
 
+
+
+def test_offline_takes_the_station_off_the_network_until_another_situation_is_picked(start_app):
+    app = start_app(demo=True)
+    app.advance(600)
+
+    pick(app, "offline")
+    snap = app.snapshot()
+    assert snap["connection"] == "offline"
+    assert snap["reconnect"]["phase"] == "waiting"
+
+    pick(app, "charging")
+    app.advance(60)
+    assert app.snapshot()["status"] == "charging"
+
+
+def test_relogin_needs_the_owner_to_sign_in_again(start_app):
+    app = start_app(demo=True)
+    app.advance(600)
+
+    pick(app, "relogin")
+    assert app.snapshot()["reconnect"]["phase"] == "needs-login"
+
+    assert app.client.put("/api/settings/cloud-account", json=CREDENTIALS).status_code == 200
+    assert app.snapshot()["connection"] == "online"
