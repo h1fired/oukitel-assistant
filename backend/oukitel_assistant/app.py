@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .clock import Clock
+from .cloud_readings import CloudReadingsPoller
 from .controls import ControlError
 from .db import open_database
 from .gateway import StationGateway, StationRef
@@ -51,11 +52,17 @@ def create_app(
     async def supervise(station: StationRef) -> None:
         if (old := supervisors.pop(station.id, None)) is not None:
             await old.stop()
-        sup = StationSupervisor(station, gateway, clock)
+        sup = StationSupervisor(station, gateway, clock, cloud=cloud_poller(station))
         sup.subscribe(broadcast)
         supervisors[station.id] = sup
         await sup.start()
         broadcast(sup.snapshot)
+
+    def cloud_poller(station: StationRef) -> CloudReadingsPoller | None:
+        store: SettingsStore = app.state.settings
+        if not store.preferences(station.id).cloud_readings:
+            return None
+        return CloudReadingsPoller(gateway, clock, store.cloud_account)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

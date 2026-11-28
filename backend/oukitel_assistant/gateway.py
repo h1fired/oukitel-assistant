@@ -3,8 +3,6 @@
 Everything that leaves the process goes through this interface. Implementations:
 - ``SimulatedStation`` (``simulated.py``): in-memory, scriptable; demo mode and tests.
 - LAN gateway (later): thin glue over the vendored ``oukitel_protocol``.
-
-Later tickets extend it with cloud-only Readings.
 """
 
 from __future__ import annotations
@@ -84,6 +82,14 @@ class StationGateway(Protocol):
         """Log in to the Cloud Account; returns the Stations bound to it.
 
         ``region`` is "EU", "US" or "CN". Raises CloudAuthError or CloudUnavailableError.
+        """
+        ...
+
+    async def cloud_readings(self, region: str, email: str, password: str, station: StationRef) -> Readings:
+        """Fetch the Readings ``station`` reports only to the vendor cloud (its cloud shadow).
+
+        Returns just the cloud-only tags (temperature, the output-voltage setting) the cloud has.
+        Raises CloudAuthError or CloudUnavailableError.
         """
         ...
 

@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +78,13 @@ class Harness:
 
     def live(self) -> WebSocketTestSession:
         return self.client.websocket_connect("/ws")
+
+    def set_station_preferences(self, **prefs: Any) -> None:
+        """Change the Station's preferences in the Settings store; they apply from the next
+        ``restart``. (Stand-in until the settings API exists.)"""
+        store = self.client.app.state.settings
+        sid = self.station.station_id
+        store.save_preferences(sid, replace(store.preferences(sid), **prefs))
 
     def restart(self) -> None:
         """Stop the app and start it again on the same database; the Station itself keeps running."""

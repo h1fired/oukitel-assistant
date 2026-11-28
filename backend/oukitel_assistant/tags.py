@@ -19,7 +19,10 @@ DC_INPUT = 12  # dc_input, W
 TEMPERATURE = 14  # temp, degC (cloud-only)
 AC_CHARGE_LIMIT = 20  # ac_charging_limit, % (AC charge upper limit)
 OUTPUT_FREQUENCY = 27  # Frequency_Switchover, enum: 0 = 50 Hz, 1 = 60 Hz
-OUTPUT_VOLTAGE = 28  # ACvoltage_Switchover, enum: raw value = volts (cloud-only on p11uve)
+OUTPUT_VOLTAGE = 28  # ACvoltage_Switchover, AC output-voltage setting, V (raw == volts; read is cloud-only)
 AC_SWITCH = 43  # bool
 USB_SWITCH = 44  # bool (not on p11uve)
 DC_SWITCH = 46  # bool
+
+# Tags a Station reports only to the vendor cloud, never over the LAN.
+CLOUD_ONLY = (TEMPERATURE, OUTPUT_VOLTAGE)

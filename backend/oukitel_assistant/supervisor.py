@@ -3,8 +3,9 @@
 It opens a link through the Station gateway, folds incoming Readings into the Station state,
 derives the Station snapshot from it (with the Station's Model) and publishes every change to its listeners (the WebSocket today; History and Alerts
 later). A Station that stays connected but sends no Telemetry for ``STALE_AFTER_S`` is marked
-stale. It executes Controls and confirms them (see ``apply_control``). Reconnect with backoff,
-rediscovery, key refresh and cloud polling belong here too and arrive with later tickets.
+stale. When given a ``CloudReadingsPoller`` it also folds in the cloud-only Readings it fetches.
+It executes Controls and confirms them (see ``apply_control``). Reconnect with backoff,
+rediscovery and key refresh belong here too and arrive with later tickets.
 """
 
 from __future__ import annotations
@@ -16,10 +17,20 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from .clock import Clock
+from .cloud_readings import CloudReadingsPoller
 from .controls import ControlError, plan
 from .gateway import GatewayError, StationGateway, StationLink, StationRef
 from .models import model_for
-from .snapshot import StationSnapshot, StationState, derive, fold, went_offline, went_stale
+from .snapshot import (
+    StationSnapshot,
+    StationState,
+    cloud_failed,
+    derive,
+    fold,
+    fold_cloud,
+    went_offline,
+    went_stale,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,8 +43,15 @@ CONFIRM_TIMEOUT_S = 10.0
 
 
 class StationSupervisor:
-    def __init__(self, station: StationRef, gateway: StationGateway, clock: Clock) -> None:
+    def __init__(
+        self,
+        station: StationRef,
+        gateway: StationGateway,
+        clock: Clock,
+        cloud: CloudReadingsPoller | None = None,  # None: cloud fetching is off for this Station
+    ) -> None:
         self._station = station
+        self._cloud = cloud
         self._gateway = gateway
         self._clock = clock
         self._model = model_for(station.product_key)
@@ -60,6 +78,8 @@ class StationSupervisor:
             asyncio.create_task(self._run(), name=f"supervisor:{self._station.id}"),
             asyncio.create_task(self._watch_staleness(), name=f"staleness:{self._station.id}"),
         ]
+        if self._cloud is not None:
+            self._tasks.append(asyncio.create_task(self._poll_cloud(self._cloud), name=f"cloud:{self._station.id}"))
 
     async def stop(self) -> None:
         for task in self._tasks:
@@ -116,7 +136,8 @@ class StationSupervisor:
         tag, raw = write.spec.tag, write.raw
         if not write.spec.reported:
             await self._send(link, tag, raw)
-            self._apply(replace(self._state, readings={**self._state.readings, tag: raw}))
+            # Show it as set until the next cloud fetch says otherwise (fetch time unchanged).
+            self._apply(replace(self._state, cloud_readings={**self._state.cloud_readings, tag: raw}))
             return False
         outcome: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         pending = (tag, raw, outcome)
@@ -155,6 +176,12 @@ class StationSupervisor:
                 outcome.set_result(False)
             elif state.connection == "online" and _same(state.readings.get(tag), raw):
                 outcome.set_result(True)
+    async def _poll_cloud(self, cloud: CloudReadingsPoller) -> None:
+        await cloud.run(
+            self._station,
+            on_readings=lambda readings: self._apply(fold_cloud(self._state, readings, self._clock.now())),
+            on_failure=lambda: self._apply(cloud_failed(self._state, self._clock.now())),
+        )
 
     def _apply(self, state: StationState) -> None:
         self._settle_pending(state)

@@ -19,11 +19,10 @@ def test_the_snapshot_offers_only_the_controls_the_model_has(start_app):
     assert controls["acChargeLimit"] == {"value": 100, "min": 3, "max": 100, "step": 1, "guarded": False}
 
 
-def test_the_output_voltage_setting_is_unknown_over_the_lan(start_app):
-    # p11uve reports its output-voltage setting only to the cloud
-    app = start_app()
-
-    assert app.snapshot()["controls"]["outputVoltage"]["value"] is None
+def test_the_output_voltage_setting_comes_from_the_cloud(start_app):
+    # p11uve reports its output-voltage setting only to the cloud, never over the LAN
+    assert start_app(output_voltage=230).snapshot()["controls"]["outputVoltage"]["value"] == 230
+    assert start_app(cloud_available=False).snapshot()["controls"]["outputVoltage"]["value"] is None
 
 
 def test_switchable_ports_name_the_control_that_switches_them(start_app):
@@ -132,3 +131,45 @@ def test_a_station_that_stopped_reporting_cannot_take_controls(start_app):
 
     assert res.status_code == 503
     assert res.json()["detail"]["code"] == "station-silent"
+
+
+def test_a_confirmed_voltage_change_is_sent_but_cannot_be_confirmed_over_the_lan(start_app):
+    app = start_app(output_voltage=230)
+
+    refused = app.control("outputVoltage", 220)
+    assert refused.status_code == 409
+    assert "220 V" in refused.json()["detail"]["message"]
+
+    res = app.control("outputVoltage", 220, confirmed=True)
+
+    assert res.status_code == 200, res.text
+    assert res.json()["confirmed"] is False  # sent; only the cloud will tell
+    assert app.snapshot()["controls"]["outputVoltage"]["value"] == 220
+    app.advance(300)  # the next cloud fetch agrees
+    assert app.snapshot()["controls"]["outputVoltage"]["value"] == 220
+    assert app.snapshot()["outputVoltage"] == 220
+
+
+def test_values_the_control_does_not_take_are_refused(start_app):
+    app = start_app()
+
+    assert app.control("outputFrequency", 55, confirmed=True).json()["detail"]["code"] == "invalid-value"
+    assert app.control("acChargeLimit", 101).status_code == 422
+    assert app.control("acChargeLimit", 2).status_code == 422
+    assert app.control("acPort", "off", confirmed=True).status_code == 422
+    assert app.control("led", "disco").status_code == 422
+
+
+def test_a_control_the_model_does_not_have_is_refused(start_app):
+    app = start_app()
+
+    res = app.control("usbPort", False, confirmed=True)
+
+    assert res.status_code == 422
+    assert res.json()["detail"]["code"] == "unknown-control"
+
+
+def test_controls_of_an_unknown_station_are_not_found(start_app):
+    app = start_app()
+
+    assert app.client.post("/api/stations/nope/controls", json={"control": "led", "value": "high"}).status_code == 404
