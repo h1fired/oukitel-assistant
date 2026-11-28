@@ -29,3 +29,7 @@ packages = ["oukitel_assistant", "oukitel_protocol"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "oukitel_protocol/tests"]
+filterwarnings = [
+    # starlette nudges towards a successor of httpx; httpx is the documented TestClient dependency
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
