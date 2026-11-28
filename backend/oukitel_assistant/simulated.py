@@ -98,6 +98,11 @@ class SimulatedStation:
         self._jitter = load_jitter_w
         self._rng = random.Random(seed)
         self._silent = False
+        # Station settings, as raw thing-model values
+        self._led = 0  # off
+        self._ac_charge_limit = 100
+        self._frequency = 0  # 50 Hz
+        self._output_volts = AC_VOLTS  # reported only to the cloud, like on a real p11uve
         self.situation: str | None = None  # the last situation picked with set_situation
         self._links: set[_SimulatedLink] = set()
         self.update(loads=loads or {}, ports_on=ports_on or {})
@@ -203,7 +208,7 @@ class SimulatedStation:
             tags.REMAINING_TIME: self._reported_remaining_min,
             tags.TOTAL_INPUT_POWER: round(ac_in + dc_in),
             tags.TOTAL_OUTPUT_POWER: round(output),
-            tags.AC_DATA: {2: w("ac"), 3: AC_VOLTS if ac_on else 0},
+            tags.AC_DATA: {2: w("ac"), 3: self._output_volts if ac_on else 0},
             tags.USB_DATA: {2: w("usb1"), 3: w("usb2")},
             tags.TYPEC_DATA: {2: w("typec1"), 5: w("typec2")},
             tags.DC_DATA: {2: w("dc"), 3: CAR_VOLTS if dc_on else 0, 4: round(w("dc") / CAR_VOLTS)},
@@ -212,6 +217,9 @@ class SimulatedStation:
             tags.DC_INPUT: round(dc_in),
             tags.AC_SWITCH: ac_on,
             tags.DC_SWITCH: dc_on,
+            tags.LED_MODE: self._led,
+            tags.AC_CHARGE_LIMIT: self._ac_charge_limit,
+            tags.OUTPUT_FREQUENCY: self._frequency,
         }
 
     def _step(self, dt: float) -> None:

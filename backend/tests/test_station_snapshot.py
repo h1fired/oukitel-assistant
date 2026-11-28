@@ -33,7 +33,7 @@ def test_every_port_of_the_model_reports_its_power(start_app):
 
     assert [p["id"] for p in snap["ports"]] == ["ac", "usb1", "usb2", "typec1", "typec2", "dc"]
     ports = ports_of(snap)
-    assert ports["ac"] == {"id": "ac", "label": "AC", "kind": "ac", "watts": 96, "volts": 230, "on": True, "switchable": True}
+    assert ports["ac"] == {"id": "ac", "label": "AC", "kind": "ac", "watts": 96, "volts": 230, "on": True, "switchable": True, "control": "acPort"}
     assert ports["usb1"] == {"id": "usb1", "label": "USB-A 1", "kind": "usb", "watts": 7, "on": True, "switchable": False}
     assert ports["usb2"]["watts"] == 0
     assert ports["typec1"] == {"id": "typec1", "label": "Type-C 1", "kind": "typec", "watts": 18, "on": True, "switchable": False}
