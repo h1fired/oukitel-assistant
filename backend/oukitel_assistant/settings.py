@@ -1,4 +1,5 @@
-"""Settings store: the Cloud Account and the Station registry, in the local SQLite database.
+"""Settings store: the Cloud Account, the Station registry and per-Station preferences, in the
+local SQLite database.
 
 Credentials never leave this machine except to log in to the vendor cloud.
 """
@@ -17,6 +18,11 @@ class CloudAccount:
     region: str
     email: str
     password: str
+
+
+@dataclass(frozen=True)
+class StationPreferences:
+    cloud_readings: bool = True  # fetch the cloud-only Readings (temperature, output voltage)
 
 
 class SettingsStore:
@@ -49,6 +55,23 @@ class SettingsStore:
         """Remember where a registered Station was found on the LAN."""
         with self._db:
             self._db.execute("UPDATE stations SET host = ? WHERE id = ?", (host, station_id))
+
+    def preferences(self, station_id: str) -> StationPreferences:
+        """The Station's preferences; the defaults until any are saved."""
+        row = self._db.execute(
+            "SELECT cloud_readings FROM station_preferences WHERE station_id = ?", (station_id,)
+        ).fetchone()
+        return StationPreferences(cloud_readings=bool(row[0])) if row else StationPreferences()
+
+    def save_preferences(self, station_id: str, prefs: StationPreferences) -> None:
+        with self._db:
+            self._db.execute(
+                """
+                INSERT INTO station_preferences (station_id, cloud_readings) VALUES (?, ?)
+                ON CONFLICT (station_id) DO UPDATE SET cloud_readings = excluded.cloud_readings
+                """,
+                (station_id, int(prefs.cloud_readings)),
+            )
 
     def cloud_account(self) -> CloudAccount | None:
         row = self._db.execute("SELECT region, email, password FROM cloud_account").fetchone()

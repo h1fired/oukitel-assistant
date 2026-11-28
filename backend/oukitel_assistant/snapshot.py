@@ -22,6 +22,8 @@ Connection = Literal["online", "stale", "offline"]
 Status = Literal["no-data", "low-battery", "on-battery", "full", "charging", "idle"]
 
 DEFAULT_LOW_BATTERY_PCT = 20
+# Cloud-only Readings older than this (three missed 5-minute polls) are hidden, not shown stale.
+CLOUD_STALE_AFTER_S = 900.0
 
 
 # connecting: an attempt to open the link is under way. waiting: the next attempt is due at
@@ -46,6 +48,9 @@ class StationState:
     connection: Connection = "offline"
     last_update: float = 0.0  # seconds since epoch of the last Telemetry; 0 = never
     reconnect: Reconnect | None = None  # only while offline
+    # Readings the Station reports only to the vendor cloud, and when they were last fetched.
+    cloud_readings: Mapping[int, object] = field(default_factory=dict)
+    cloud_update: float = 0.0  # 0 = never
 
 
 def fold(state: StationState, readings: Readings, now: float) -> StationState:
@@ -53,6 +58,18 @@ def fold(state: StationState, readings: Readings, now: float) -> StationState:
     return replace(
         state, readings={**state.readings, **readings}, connection="online", last_update=now, reconnect=None
     )
+
+
+def fold_cloud(state: StationState, readings: Readings, now: float) -> StationState:
+    """Apply cloud-only Readings fetched at ``now``."""
+    return replace(state, cloud_readings={**state.cloud_readings, **readings}, cloud_update=now)
+
+
+def cloud_failed(state: StationState, now: float) -> StationState:
+    """A cloud fetch failed at ``now``: keep the last values unless they are too old to show."""
+    if state.cloud_readings and now - state.cloud_update >= CLOUD_STALE_AFTER_S:
+        return replace(state, cloud_readings={})
+    return state
 
 
 def went_offline(state: StationState) -> StationState:
@@ -105,6 +122,7 @@ class StationSnapshot:
     runtime_is_estimate: bool  # the time shown is the dashboard's estimate, not the Station's
     status: Status
     temp_c: float | None  # cloud-only on p11uve
+    output_voltage: float | None  # AC output-voltage setting, V; cloud-only on p11uve
     ports: tuple[Port, ...]
 
 
@@ -117,7 +135,7 @@ def derive(
     low_battery_pct: float = DEFAULT_LOW_BATTERY_PCT,
 ) -> StationSnapshot:
     """The snapshot of ``station``. ``capacity_wh`` defaults to the Model's battery capacity."""
-    r = state.readings
+    r = {**state.readings, **state.cloud_readings}
     battery = _number(r.get(tags.BATTERY)) or 0
     input_w = _number(r.get(tags.TOTAL_INPUT_POWER)) or 0
     output_w = _number(r.get(tags.TOTAL_OUTPUT_POWER)) or 0
@@ -152,6 +170,7 @@ def derive(
         runtime_is_estimate=estimated,
         status=_status(state.connection, on_battery, battery, charge_w, low_battery_pct),
         temp_c=_number(r.get(tags.TEMPERATURE)) if model.has_reading(tags.TEMPERATURE) else None,
+        output_voltage=_number(r.get(tags.OUTPUT_VOLTAGE)) if model.has_reading(tags.OUTPUT_VOLTAGE) else None,
         ports=tuple(_port(spec, r) for spec in model.ports),
     )
 
@@ -235,6 +254,7 @@ def to_json(snapshot: StationSnapshot) -> dict[str, Any]:
         "runtimeIsEstimate": snapshot.runtime_is_estimate,
         "status": snapshot.status,
         "tempC": snapshot.temp_c,
+        "outputVoltage": snapshot.output_voltage,
         "ports": [_port_json(p) for p in snapshot.ports],
     }
 

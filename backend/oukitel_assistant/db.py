@@ -29,6 +29,13 @@ MIGRATIONS: list[str] = [
         mac TEXT NOT NULL
     );
     """,
+    # 2. Per-Station preferences. A Station without a row uses the defaults.
+    """
+    CREATE TABLE station_preferences (
+        station_id TEXT PRIMARY KEY REFERENCES stations (id),
+        cloud_readings INTEGER NOT NULL DEFAULT 1
+    );
+    """,
 ]
 
 

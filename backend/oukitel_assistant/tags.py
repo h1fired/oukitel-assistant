@@ -16,6 +16,10 @@ DC_DATA = 9  # struct: 2 = car W, 3 = car V, 4 = car A
 AC_CHARGING_INPUT = 11  # ac_input, W (charging share only)
 DC_INPUT = 12  # dc_input, W
 TEMPERATURE = 14  # temp, degC (cloud-only)
+OUTPUT_VOLTAGE = 28  # ACvoltage_Switchover, AC output-voltage setting, V (raw == volts; read is cloud-only)
 AC_SWITCH = 43  # bool
 USB_SWITCH = 44  # bool (not on p11uve)
 DC_SWITCH = 46  # bool
+
+# Tags a Station reports only to the vendor cloud, never over the LAN.
+CLOUD_ONLY = (TEMPERATURE, OUTPUT_VOLTAGE)
