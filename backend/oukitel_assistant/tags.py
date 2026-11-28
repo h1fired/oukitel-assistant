@@ -17,7 +17,7 @@ LED_MODE = 10  # led_status, enum: 0 off, 1 high, 2 flash, 3 SOS
 AC_CHARGING_INPUT = 11  # ac_input, W (charging share only)
 DC_INPUT = 12  # dc_input, W
 TEMPERATURE = 14  # temp, degC (cloud-only: see the Model's cloud_only_tags)
-AC_CHARGE_LIMIT = 20  # ac_charging_limit, % (AC charge upper limit)
+AC_CHARGING_SPEED = 20  # ac_charging_limit: AC charging Power ceiling, % of max (speed, not a battery level)
 OUTPUT_FREQUENCY = 27  # Frequency_Switchover, enum: 0 = 50 Hz, 1 = 60 Hz
 OUTPUT_VOLTAGE = 28  # ACvoltage_Switchover, AC output-voltage setting, V (raw == volts; read is cloud-only)
 AC_SWITCH = 43  # bool

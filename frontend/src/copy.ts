@@ -143,12 +143,12 @@ export const copy = {
   controls: {
     settings: "Station settings",
     labels: {
-      acChargeLimit: "AC charge limit",
+      acChargingSpeed: "AC charging speed",
       outputFrequency: "Output frequency",
       outputVoltage: "Output voltage",
       led: "LED light",
     } as Record<string, string>,
-    units: { acChargeLimit: "%", outputFrequency: "Hz", outputVoltage: "V" } as Record<string, string>,
+    units: { acChargingSpeed: "%", outputFrequency: "Hz", outputVoltage: "V" } as Record<string, string>,
     optionLabels: {
       led: { off: "Off", high: "On", flash: "Flash", sos: "SOS" },
     } as Record<string, Record<string, string>>,
