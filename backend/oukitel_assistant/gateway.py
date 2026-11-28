@@ -2,7 +2,7 @@
 
 Everything that leaves the process goes through this interface. Implementations:
 - ``SimulatedStation`` (``simulated.py``): in-memory, scriptable; demo mode and tests.
-- LAN gateway (later): thin glue over the vendored ``oukitel_protocol``.
+- ``LanGateway`` (``lan_gateway.py``): real Stations, thin glue over the vendored ``oukitel_protocol``.
 """
 
 from __future__ import annotations
