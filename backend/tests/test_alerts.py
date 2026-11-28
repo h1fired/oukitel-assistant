@@ -169,3 +169,37 @@ def test_station_unreachable_for_over_two_minutes_raises_offline(start_app):
 
     app.advance(2)
     assert kinds(app.alerts()) == ["station-offline"]
+
+
+def test_battery_full_fires_once_when_it_reaches_one_hundred(start_app):
+    app = start_app(battery=98, ac_input_w=400, loads={"ac": 100})
+    app.push_reading(battery=99)
+    assert app.alerts() == []
+
+    app.push_reading(battery=100)
+    [full] = app.alerts()
+    assert full["kind"] == "battery-full"
+    assert full["severity"] == "info"
+    assert full["active"] is False
+
+    for level in (99, 100, 97, 100):  # a full battery topping itself up
+        app.push_reading(battery=level)
+    assert kinds(app.alerts()) == ["battery-full"]
+
+
+def test_battery_full_rearms_after_the_battery_drops_to_ninety_five(start_app):
+    app = start_app(battery=99, ac_input_w=400, loads={"ac": 100})
+    app.push_reading(battery=100)
+
+    app.push_reading(battery=95)
+    app.push_reading(battery=100)
+
+    assert kinds(app.alerts()) == ["battery-full", "battery-full"]
+
+
+def test_a_station_already_full_when_watching_starts_raises_nothing(start_app):
+    app = start_app(battery=100, ac_input_w=400, loads={"ac": 100})
+
+    app.advance(60)
+
+    assert app.alerts() == []

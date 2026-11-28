@@ -181,6 +181,7 @@ class AlertsEngine:
         if snap.connection == "online":  # battery rules need a fresh level
             self._end("station-offline", now)
             self._check_low_battery(snap, now)
+            self._check_full(snap, now)
         elif now - self._silent_since >= OFFLINE_AFTER_S and "station-offline" not in self._active:
             self._raise("station-offline", now, active=True)
         self._schedule(now)
@@ -195,6 +196,15 @@ class AlertsEngine:
         elif snap.battery < threshold and self._low_armed:
             self._low_armed = False
             self._raise("low-battery", now, active=True)
+
+    def _check_full(self, snap: StationSnapshot, now: float) -> None:
+        if self._full_armed is None:  # already full when we started watching: nothing happened
+            self._full_armed = snap.battery < 100
+        if snap.battery <= FULL_REARM_PCT:
+            self._full_armed = True
+        elif snap.battery >= 100 and self._full_armed:
+            self._full_armed = False
+            self._raise("battery-full", now, active=False)
 
     def _schedule(self, now: float) -> None:
         """Wake up again when the nearest debounce or silence runs out."""
