@@ -99,3 +99,56 @@ def test_a_full_battery_passes_the_grid_through_to_the_loads(start_app):
     assert snap["inputW"] == 140
     assert snap["chargeW"] == 0
     assert snap["onBattery"] is False
+
+
+# Runtime. The Simulated Station is a P1000E Plus: 1024 Wh, and like the real firmware it
+# reports remaining time as 5940 min ("unknown") unless a test scripts a plausible value.
+
+
+def test_on_battery_with_the_5940_sentinel_the_runtime_is_estimated(start_app):
+    # 50 % of 1024 Wh = 512 Wh; at 512 W that lasts one hour
+    app = start_app(battery=50, loads={"ac": 512})
+
+    snap = snapshot(app)
+
+    assert snap["runtimeMin"] == 60
+    assert snap["runtimeIsEstimate"] is True
+    assert snap["fullInMin"] is None
+
+
+def test_on_battery_a_plausible_reported_runtime_is_used(start_app):
+    app = start_app(battery=50, loads={"ac": 512}, reported_remaining_min=95)
+
+    snap = snapshot(app)
+
+    assert snap["runtimeMin"] == 95
+    assert snap["runtimeIsEstimate"] is False
+
+
+def test_while_charging_the_time_to_full_is_estimated(start_app):
+    # 50 % of 1024 Wh missing; at a net 256 W into the battery that takes two hours
+    app = start_app(battery=50, ac_input_w=356, loads={"ac": 100})
+
+    snap = snapshot(app)
+
+    assert snap["fullInMin"] == 120
+    assert snap["runtimeIsEstimate"] is True
+    assert snap["runtimeMin"] is None
+
+
+def test_while_charging_a_plausible_reported_time_to_full_is_used(start_app):
+    app = start_app(battery=50, ac_input_w=356, loads={"ac": 100}, reported_remaining_min=110)
+
+    snap = snapshot(app)
+
+    assert snap["fullInMin"] == 110
+    assert snap["runtimeIsEstimate"] is False
+
+
+def test_a_full_battery_has_neither_runtime_nor_time_to_full(start_app):
+    app = start_app(battery=100, ac_input_w=500, loads={"ac": 140})
+
+    snap = snapshot(app)
+
+    assert snap["runtimeMin"] is None
+    assert snap["fullInMin"] is None

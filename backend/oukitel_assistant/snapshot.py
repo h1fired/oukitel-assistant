@@ -62,10 +62,20 @@ class StationSnapshot:
     output_w: float
     charge_w: float  # + into the battery, - out of it
     on_battery: bool
+    runtime_min: float | None  # time left on battery
+    full_in_min: float | None  # time to full
+    runtime_is_estimate: bool  # the time shown is the dashboard's estimate, not the Station's
     ports: tuple[Port, ...]
 
 
-def derive(station: StationRef, model: Model, state: StationState) -> StationSnapshot:
+def derive(
+    station: StationRef,
+    model: Model,
+    state: StationState,
+    *,
+    capacity_wh: float | None = None,
+) -> StationSnapshot:
+    """The snapshot of ``station``. ``capacity_wh`` defaults to the Model's battery capacity."""
     r = state.readings
     battery = _number(r.get(tags.BATTERY)) or 0
     input_w = _number(r.get(tags.TOTAL_INPUT_POWER)) or 0
@@ -77,6 +87,9 @@ def derive(station: StationRef, model: Model, state: StationState) -> StationSna
     charge_w = input_w - output_w
     if battery >= 100 and charge_w > 0:
         charge_w = 0  # a full battery takes nothing; the surplus is conversion slack
+    runtime_min, full_in_min, estimated = _times(
+        battery, charge_w, _reported_remaining(model, r), capacity_wh or model.default_capacity_wh
+    )
     return StationSnapshot(
         id=station.id,
         name=station.name,
@@ -91,8 +104,40 @@ def derive(station: StationRef, model: Model, state: StationState) -> StationSna
         charge_w=charge_w,
         # There is no mains Reading: no input at all means the loads run from the battery.
         on_battery=state.last_update > 0 and input_w == 0,
+        runtime_min=runtime_min,
+        full_in_min=full_in_min,
+        runtime_is_estimate=estimated,
         ports=tuple(_port(spec, r) for spec in model.ports),
     )
+
+
+def _reported_remaining(model: Model, r: Mapping[int, object]) -> float | None:
+    """The Station's own remaining time, when it is present and plausible."""
+    if not model.has_reading(tags.REMAINING_TIME):
+        return None
+    value = _number(r.get(tags.REMAINING_TIME))
+    if value is None or value <= 0 or value == model.remaining_time_sentinel:
+        return None
+    return value
+
+
+def _times(
+    battery: float, charge_w: float, reported_min: float | None, capacity_wh: float
+) -> tuple[float | None, float | None, bool]:
+    """(time left on battery, time to full, whether it is our estimate). One of the two at most.
+
+    The Station-reported remaining time wins; otherwise estimate from the battery capacity:
+    left = capacity x battery % / net discharge, full-in = capacity x missing % / net charge.
+    """
+    if charge_w < 0:
+        if reported_min is not None:
+            return reported_min, None, False
+        return round(capacity_wh * battery / 100 / -charge_w * 60), None, True
+    if charge_w > 0 and battery < 100:
+        if reported_min is not None:
+            return None, reported_min, False
+        return None, round(capacity_wh * (100 - battery) / 100 / charge_w * 60), True
+    return None, None, False
 
 
 def _port(spec: PortSpec, r: Mapping[int, object]) -> Port:
@@ -126,6 +171,9 @@ def to_json(snapshot: StationSnapshot) -> dict[str, Any]:
         "outputW": snapshot.output_w,
         "chargeW": snapshot.charge_w,
         "onBattery": snapshot.on_battery,
+        "runtimeMin": snapshot.runtime_min,
+        "fullInMin": snapshot.full_in_min,
+        "runtimeIsEstimate": snapshot.runtime_is_estimate,
         "ports": [_port_json(p) for p in snapshot.ports],
     }
 
