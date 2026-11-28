@@ -22,6 +22,14 @@ _Avoid_: Socket, outlet, output (when meaning the socket)
 A fake Station inside the dashboard that produces believable Telemetry and accepts Controls, used for development, tests and demos without real hardware.
 _Avoid_: Mock, demo device, fake
 
+**Situation**:
+A named set of conditions a Simulated Station reproduces on demand (charging, full, outage, low battery, solar, stale, offline, re-login needed).
+_Avoid_: Scenario, mode, preset
+
+**Station Preferences**:
+The owner's per-Station dashboard choices: battery capacity override, low-battery threshold, and whether cloud-only Readings are fetched.
+_Avoid_: Config, options, station settings (those are Controls on the Station itself)
+
 **Cloud Account**:
 The user's WonderFree/Oukitel app login, used once to obtain a Station's key and to fetch the few Readings a Station only reports to the cloud.
 _Avoid_: Quectel account, user account, login
@@ -31,6 +39,10 @@ _Avoid_: Quectel account, user account, login
 **Reading**:
 A single value a Station reports at a moment in time (battery %, input watts, AC port watts, …).
 _Avoid_: Sensor, metric, datapoint
+
+**Snapshot**:
+The dashboard's current picture of one Station: its latest Readings plus what is derived from them (status, time left or time to full, on battery).
+_Avoid_: State, status (status is one derived field of the Snapshot), view model
 
 **Telemetry**:
 The live stream of Readings a Station pushes while connected.
