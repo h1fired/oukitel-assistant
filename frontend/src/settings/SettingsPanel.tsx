@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, type Region, type Settings, type StationSettings } from "../api";
+import { api, ApiError, REGIONS, type CloudAccount, type Region, type Settings, type StationSettings } from "../api";
 import { Toggle } from "../components/inputs";
 import { copy } from "../copy";
 import { CAPACITY_WH, changeOf, draftOf, LOW_BATTERY_PCT, NAME_MAX_LEN, validate, type Draft, type Field, type FieldErrors } from "./draft";
 import "./settings.css";
 
 const t = copy.settings;
-const REGIONS: Region[] = ["EU", "US", "CN"];
 
 function errorText(e: unknown): string {
   if (!(e instanceof ApiError)) return copy.onboarding.errors.generic;
@@ -195,8 +194,8 @@ function CloudAccountForm({
   account,
   onSaved,
 }: {
-  account: Settings["cloudAccount"];
-  onSaved: (account: NonNullable<Settings["cloudAccount"]>) => void;
+  account: CloudAccount | null;
+  onSaved: (account: CloudAccount) => void;
 }) {
   const [region, setRegion] = useState<Region>(account?.region ?? "EU");
   const [email, setEmail] = useState(account?.email ?? "");

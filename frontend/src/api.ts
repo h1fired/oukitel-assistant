@@ -1,7 +1,19 @@
 // REST calls to the backend (`backend/oukitel_assistant/app.py`). Live data goes over /ws instead.
 import type { Alert, DemoState, EnergyDays, History } from "./station/types";
 
-export type Region = "EU" | "US" | "CN";
+/** Where a Cloud Account lives: the vendor cloud has one server per region. */
+export const REGIONS = ["EU", "US", "CN"] as const;
+export type Region = (typeof REGIONS)[number];
+
+/** Cloud Account credentials as the owner types them; the password goes only to the server. */
+export interface CloudAccountInput {
+  region: Region;
+  email: string;
+  password: string;
+}
+
+/** The stored Cloud Account as the server shows it: never its password. */
+export type CloudAccount = Omit<CloudAccountInput, "password">;
 
 export interface RegisteredStation {
   id: string;
@@ -47,8 +59,7 @@ export interface StationSettings {
 }
 
 export interface Settings {
-  /** The stored Cloud Account; its password never leaves the server. */
-  cloudAccount: { region: Region; email: string } | null;
+  cloudAccount: CloudAccount | null;
   stations: StationSettings[];
 }
 
@@ -61,8 +72,8 @@ export interface StationSettingsChange {
   cloudReadings?: boolean;
 }
 
-/** A failed call. `code` is stable (e.g. "wrong-credentials"); `message` is the server's English text;
- * `field` names the offending input of an "invalid-setting". */
+/** A failed call. `code` is stable (e.g. "wrong-credentials", "unknown-station"); `message` is the
+ * server's English text; `field` names the offending input of an "invalid-setting". */
 export class ApiError extends Error {
   constructor(
     readonly code: string,
@@ -71,6 +82,16 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+}
+
+/** How the server refuses a request, always: `{detail: {code, message, field?}}` with an error status. */
+interface Refusal {
+  detail: { code: string; message: string; field?: string };
+}
+
+function isRefusal(data: unknown): data is Refusal {
+  const detail = (data as Refusal | null)?.detail;
+  return typeof detail?.code === "string";
 }
 
 async function call<T>(path: string, init?: { method?: "POST" | "PUT"; body: unknown }): Promise<T> {
@@ -85,18 +106,16 @@ async function call<T>(path: string, init?: { method?: "POST" | "PUT"; body: unk
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    const detail = data?.detail;
-    if (detail && typeof detail.code === "string") {
-      throw new ApiError(detail.code, String(detail.message ?? ""), typeof detail.field === "string" ? detail.field : undefined);
-    }
-    throw new ApiError(`http-${res.status}`, "");
+    if (!isRefusal(data)) throw new ApiError(`http-${res.status}`, ""); // e.g. a proxy error page
+    const { code, message, field } = data.detail;
+    throw new ApiError(code, message, field);
   }
   return data as T;
 }
 
 export const api = {
   app: () => call<AppState>("/api/app"),
-  cloudLogin: (body: { region: Region; email: string; password: string }) =>
+  cloudLogin: (body: CloudAccountInput) =>
     call<{ stations: CloudStation[] }>("/api/onboarding/cloud-login", { body }),
   addStation: (body: { stationId: string; name?: string; host?: string }) =>
     call<{ station: RegisteredStation }>("/api/onboarding/station", { body }),
@@ -110,8 +129,8 @@ export const api = {
   saveSettings: (stations: StationSettingsChange[]) => call<Settings>("/api/settings", { method: "PUT", body: { stations } }),
   /** New Cloud Account credentials, checked by logging in; the Station retries with them at once.
    * Fails with "station-not-on-account" when the account doesn't hold the Station. */
-  updateCloudAccount: (body: { region: Region; email: string; password: string }) =>
-    call<{ cloudAccount: { region: Region; email: string } }>("/api/settings/cloud-account", { method: "PUT", body }),
+  updateCloudAccount: (body: CloudAccountInput) =>
+    call<{ cloudAccount: CloudAccount }>("/api/settings/cloud-account", { method: "PUT", body }),
   /** Fails with ApiError "confirmation-required" (409) for an unconfirmed Guarded Control. */
   control: (stationId: string, body: { control: string; value: unknown; confirmed?: boolean }) =>
     call<ControlResult>(`/api/stations/${encodeURIComponent(stationId)}/controls`, { body }),

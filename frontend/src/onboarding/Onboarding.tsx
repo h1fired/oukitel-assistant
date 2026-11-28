@@ -1,9 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, type CloudStation, type Region, type RegisteredStation } from "../api";
+import { api, ApiError, REGIONS, type CloudAccountInput, type CloudStation, type Region, type RegisteredStation } from "../api";
 import { copy } from "../copy";
 
 const t = copy.onboarding;
-const REGIONS: Region[] = ["EU", "US", "CN"];
 
 type Step = "account" | "station" | "find" | "name";
 
@@ -53,10 +52,10 @@ export function Onboarding({ demo, onDone }: { demo: boolean; onDone: () => void
     });
   };
 
-  const login = async (region: Region, email: string, password: string) => {
+  const login = async (account: CloudAccountInput) => {
     let list: CloudStation[] = [];
     const ok = await run(async () => {
-      list = (await api.cloudLogin({ region, email, password })).stations;
+      list = (await api.cloudLogin(account)).stations;
     });
     if (!ok) return;
     setStations(list);
@@ -122,14 +121,14 @@ function AccountStep({
   demo: boolean;
   busy: boolean;
   error: string | null;
-  onSubmit: (region: Region, email: string, password: string) => void;
+  onSubmit: (account: CloudAccountInput) => void;
 }) {
   const [region, setRegion] = useState<Region>("EU");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!busy) onSubmit(region, email.trim(), password);
+    if (!busy) onSubmit({ region, email: email.trim(), password });
   };
   return (
     <form className="wz-form" onSubmit={submit}>

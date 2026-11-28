@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { api, ApiError, type Region } from "../api";
+import { api, ApiError, REGIONS, type Region } from "../api";
 import { copy } from "../copy";
 import { fmtAgo } from "../format";
 import type { StationSnapshot } from "../station/types";
@@ -47,8 +47,6 @@ export function ConnectionBanner({ link, station, now }: { link: LiveLink; stati
     </section>
   );
 }
-
-const REGIONS: Region[] = ["EU", "US", "CN"];
 
 /** Re-enter the Cloud Account credentials; the server checks them and the Station reconnects. */
 function ReloginForm() {
