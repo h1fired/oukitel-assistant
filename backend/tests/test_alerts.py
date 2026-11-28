@@ -5,10 +5,6 @@ from conftest import START, next_alert, next_snapshot, online
 from oukitel_assistant.alerts import Alert
 
 
-def kinds(alerts: list[dict]) -> list[str]:
-    return [a["kind"] for a in alerts]
-
-
 def test_mains_lost_after_thirty_seconds_without_input(start_app):
     app = start_app(battery=80, ac_input_w=400, port_power={"ac": 100})
     app.push_reading(ac_input_w=0)
@@ -43,7 +39,7 @@ def test_mains_restored_after_thirty_seconds_of_input_following_a_loss(start_app
 
     app.push_reading(ac_input_w=400)
     app.advance(29)
-    assert kinds(app.alerts()) == ["mains-lost"]
+    assert app.alert_kinds() == ["mains-lost"]
 
     app.advance(1)
     restored, lost = app.alerts()
@@ -81,10 +77,10 @@ def test_input_present_from_the_start_raises_nothing(start_app):
 def test_low_battery_fires_once_on_battery_below_twenty_percent(start_app):
     app = start_app(battery=22, port_power={"ac": 100})  # an outage from the start
     app.advance(30)
-    assert kinds(app.alerts()) == ["mains-lost"]
+    assert app.alert_kinds() == ["mains-lost"]
 
     app.push_reading(battery=20)
-    assert kinds(app.alerts()) == ["mains-lost"]
+    assert app.alert_kinds() == ["mains-lost"]
 
     app.push_reading(battery=19)
     low = app.alerts()[0]
@@ -94,23 +90,23 @@ def test_low_battery_fires_once_on_battery_below_twenty_percent(start_app):
 
     app.push_reading(battery=18)
     app.push_reading(battery=17)
-    assert kinds(app.alerts()) == ["low-battery", "mains-lost"]
+    assert app.alert_kinds() == ["low-battery", "mains-lost"]
 
 
 def test_low_battery_does_not_flap_around_the_threshold_and_rearms_five_points_above(start_app):
     app = start_app(battery=19, port_power={"ac": 100})
-    assert kinds(app.alerts()) == ["low-battery"]
+    assert app.alert_kinds() == ["low-battery"]
 
     for level in (20, 19, 21, 18, 24, 19):
         app.push_reading(battery=level)
-    assert kinds(app.alerts()) == ["low-battery"]
+    assert app.alert_kinds() == ["low-battery"]
 
     app.push_reading(battery=25)  # threshold + 5: re-armed, and the Alert is over
     [low] = app.alerts()
     assert low["active"] is False
 
     app.push_reading(battery=19)
-    assert kinds(app.alerts()) == ["low-battery", "low-battery"]
+    assert app.alert_kinds() == ["low-battery", "low-battery"]
 
 
 def test_low_battery_needs_the_station_on_battery(start_app):
@@ -136,10 +132,10 @@ def test_low_battery_threshold_comes_from_the_station_preferences(start_app):
     app.restart()
 
     app.push_reading(battery=31)
-    assert "low-battery" not in kinds(app.alerts())
+    assert "low-battery" not in app.alert_kinds()
 
     app.push_reading(battery=29)
-    assert kinds(app.alerts()) == ["low-battery"]
+    assert app.alert_kinds() == ["low-battery"]
 
 
 def test_station_silent_for_over_two_minutes_raises_offline(start_app):
@@ -170,7 +166,7 @@ def test_station_unreachable_after_a_restart_raises_offline_two_minutes_later(st
     assert app.alerts() == []
 
     app.advance(2)
-    assert kinds(app.alerts()) == ["station-offline"]
+    assert app.alert_kinds() == ["station-offline"]
 
 
 def test_station_off_the_network_for_over_two_minutes_raises_offline(start_app):
@@ -217,7 +213,7 @@ def test_battery_full_fires_once_when_it_reaches_one_hundred(start_app):
 
     for level in (99, 100, 97, 100):  # a full battery topping itself up
         app.push_reading(battery=level)
-    assert kinds(app.alerts()) == ["battery-full"]
+    assert app.alert_kinds() == ["battery-full"]
 
 
 def test_battery_full_rearms_after_the_battery_drops_to_ninety_five(start_app):
@@ -227,7 +223,7 @@ def test_battery_full_rearms_after_the_battery_drops_to_ninety_five(start_app):
     app.push_reading(battery=95)
     app.push_reading(battery=100)
 
-    assert kinds(app.alerts()) == ["battery-full", "battery-full"]
+    assert app.alert_kinds() == ["battery-full", "battery-full"]
 
 
 def test_a_station_already_full_when_watching_starts_raises_nothing(start_app):
@@ -296,16 +292,16 @@ def test_alerts_arrive_over_the_websocket(start_app):
 def test_the_feed_survives_a_restart_without_repeating_active_alerts(start_app):
     app = start_app(battery=19, port_power={"ac": 100})  # outage, low battery
     app.advance(30)
-    assert kinds(app.alerts()) == ["mains-lost", "low-battery"]
+    assert app.alert_kinds() == ["mains-lost", "low-battery"]
 
     app.restart()
     app.advance(60)
-    assert kinds(app.alerts()) == ["mains-lost", "low-battery"]
+    assert app.alert_kinds() == ["mains-lost", "low-battery"]
     assert all(a["active"] for a in app.alerts())
 
     app.push_reading(ac_input_w=400)
     app.advance(30)
-    assert kinds(app.alerts()) == ["mains-restored", "mains-lost", "low-battery"]
+    assert app.alert_kinds() == ["mains-restored", "mains-lost", "low-battery"]
 
 
 def test_alerts_of_an_unknown_station_are_not_found(start_app):

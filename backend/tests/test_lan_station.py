@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 from conftest import START, next_snapshot, online
-from fake_lan import MAC, FakeHome
+from fake_lan import MAC
 from fastapi.testclient import TestClient
 
 from oukitel_assistant.app import create_app
@@ -16,13 +16,6 @@ from oukitel_assistant.cli import make_app, parse_args
 from oukitel_assistant.clock import FakeClock
 from oukitel_assistant.lan_gateway import LanGateway
 from oukitel_assistant.tags import AC_DATA, AC_SWITCH, BATTERY, TOTAL_OUTPUT_POWER
-
-
-@pytest.fixture
-def home():
-    home = FakeHome().start()
-    yield home
-    home.stop()
 
 
 @pytest.fixture

@@ -113,10 +113,6 @@ def test_battery_capacity_can_go_back_to_the_models(start_app):
 # ---- low-battery threshold ----------------------------------------------------
 
 
-def alert_kinds(app) -> list[str]:
-    return [a["kind"] for a in app.alerts()]
-
-
 def test_the_low_battery_threshold_decides_when_the_alert_fires_without_a_restart(start_app):
     app = start_app(battery=35, port_power={"ac": 100})  # on battery from the start
     res = put_settings(app, lowBatteryPct=30)
@@ -124,10 +120,10 @@ def test_the_low_battery_threshold_decides_when_the_alert_fires_without_a_restar
     assert res.json()["stations"][0]["lowBatteryPct"] == 30
 
     app.push_reading(battery=31)
-    assert "low-battery" not in alert_kinds(app)
+    assert "low-battery" not in app.alert_kinds()
 
     app.push_reading(battery=29)
-    assert "low-battery" in alert_kinds(app)
+    assert "low-battery" in app.alert_kinds()
 
 
 def test_the_low_battery_threshold_decides_the_status_pill(start_app):
@@ -148,10 +144,10 @@ def test_the_low_battery_threshold_survives_a_restart(start_app):
     assert station_settings(app)["lowBatteryPct"] == 15
     app.push_reading(battery=16)
     assert app.snapshot()["status"] == "on-battery"
-    assert "low-battery" not in alert_kinds(app)
+    assert "low-battery" not in app.alert_kinds()
     app.push_reading(battery=14)
     assert app.snapshot()["status"] == "low-battery"
-    assert "low-battery" in alert_kinds(app)
+    assert "low-battery" in app.alert_kinds()
 
 
 # ---- cloud-only Readings toggle -------------------------------------------------

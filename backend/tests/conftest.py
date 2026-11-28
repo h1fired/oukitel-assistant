@@ -23,6 +23,7 @@ from typing import Any
 import anyio
 import pytest
 from fastapi.testclient import TestClient
+from fake_lan import FakeHome
 from starlette.testclient import WebSocketTestSession
 
 from oukitel_assistant.alerts import Notifier
@@ -74,6 +75,10 @@ class Harness:
         res = self.client.get(f"/api/stations/{self.station.station_id}/alerts")
         assert res.status_code == 200, res.text
         return res.json()["alerts"]
+
+    def alert_kinds(self) -> list[str]:
+        """The kinds of the recent Alerts, newest first."""
+        return [a["kind"] for a in self.alerts()]
 
     def control(self, control: str, value: Any, **extra: Any):
         """Change a Control, as the dashboard does (``confirmed=True`` for a Guarded Control)."""
@@ -162,6 +167,14 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
             return harness
 
         yield start
+
+
+@pytest.fixture
+def home() -> Iterator[FakeHome]:
+    """A fake home network on 127.0.0.1 (cloud, discovery, Station) for the LAN gateway tests."""
+    home = FakeHome().start()
+    yield home
+    home.stop()
 
 
 def receive_json(ws: WebSocketTestSession, timeout: float = 5.0) -> dict:
