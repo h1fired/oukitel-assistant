@@ -1,0 +1,73 @@
+/* Theme tokens. Dark is the default; light applies with <html data-theme="light">. */
+
+:root,
+:root[data-theme="dark"] {
+  --bg: #0a0d12;
+  --surface: #11161e;
+  --surface-2: #171e28;
+  --border: #222b37;
+  --grid: rgba(139, 152, 168, 0.12);
+  --text: #e8edf3;
+  --muted: #8592a3;
+  --in: #34d399;
+  --in-fill: rgba(52, 211, 153, 0.12);
+  --out: #60a5fa;
+  --out-fill: rgba(96, 165, 250, 0.1);
+  --bat: #fbbf24;
+  --charging: #34d399;
+  --full: #34d399;
+  --battery: #fbbf24;
+  --low: #f87171;
+  --stale: #8592a3;
+  --danger: #ef4444;
+  --shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --surface-2: #eef1f5;
+  --border: #dde3ea;
+  --grid: rgba(80, 95, 115, 0.12);
+  --text: #111827;
+  --muted: #64748b;
+  --in: #059669;
+  --in-fill: rgba(5, 150, 105, 0.1);
+  --out: #2563eb;
+  --out-fill: rgba(37, 99, 235, 0.08);
+  --bat: #d97706;
+  --charging: #059669;
+  --full: #059669;
+  --battery: #d97706;
+  --low: #dc2626;
+  --stale: #64748b;
+  --danger: #dc2626;
+  --shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+  color-scheme: light;
+}
+
+/* Tone classes set --tone for whatever they wrap (pill, ring, ...). */
+.tone-live,
+.tone-charging { --tone: var(--charging); }
+.tone-full { --tone: var(--full); }
+.tone-battery { --tone: var(--battery); }
+.tone-low { --tone: var(--low); }
+.tone-stale,
+.tone-idle { --tone: var(--stale); }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { margin: 0; font-weight: 600; }
+button, select, input { font: inherit; color: inherit; }
+.c-in { color: var(--in); }
+.c-out { color: var(--out); }

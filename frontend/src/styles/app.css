@@ -1,0 +1,52 @@
+/* Main screen, Variant A ("Power flow") look. */
+
+.screen { max-width: 1040px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px; }
+
+.header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.title { font-size: 22px; font-weight: 700; }
+.sub { color: var(--muted); font-size: 13px; }
+.header-actions { display: flex; align-items: center; gap: 8px; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 18px; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px; border-radius: 999px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: var(--tone); font-weight: 600; font-size: 13px; white-space: nowrap;
+}
+.pill-muted { color: var(--muted); font-weight: 400; }
+.dot {
+  width: 8px; height: 8px; border-radius: 50%; display: inline-block;
+  background: var(--tone, var(--in));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone, var(--in)) 25%, transparent);
+}
+
+.icon-btn {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); cursor: pointer;
+}
+.icon-btn:hover { color: var(--text); }
+
+.hero {
+  display: grid; place-items: center; padding: 24px 8px;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--tone, var(--in)) 7%, var(--surface)) 0%, var(--surface) 65%);
+}
+
+.ring { width: min(260px, 70vw); height: auto; display: block; }
+.ring-bg { fill: var(--surface); stroke: var(--border); }
+.ring-track { fill: none; stroke: var(--surface-2); stroke-width: 14; }
+.ring-fill {
+  fill: none; stroke: var(--tone, var(--in)); stroke-width: 14; stroke-linecap: round;
+  transition: stroke-dasharray 0.6s ease;
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--tone, var(--in)) 50%, transparent));
+}
+.ring-pct { fill: var(--text); font-size: 46px; font-weight: 700; letter-spacing: -1px; }
+.ring-unit { font-size: 22px; fill: var(--muted); }
+.ring-label { fill: var(--tone, var(--muted)); font-size: 13px; font-weight: 600; }
+.ring-caption { fill: var(--muted); font-size: 13px; }
+
+.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.stat { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: grid; gap: 2px; }
+.stat span { color: var(--muted); font-size: 12px; }
+.stat strong { font-size: 20px; }
