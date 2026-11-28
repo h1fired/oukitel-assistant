@@ -1,3 +1,5 @@
+import { AlertBanner } from "./components/AlertBanner";
+import { AlertFeed } from "./components/AlertFeed";
 import { DemoBar } from "./components/DemoBar";
 import { FlowDiagram } from "./components/FlowDiagram";
 import { PortCard } from "./components/PortCard";
@@ -14,7 +16,7 @@ import { useNow } from "./useNow";
 
 /** The main screen (prototype Variant A, "Power flow"). */
 export function App() {
-  const { station, link } = useStation();
+  const { station, link, alerts } = useStation();
   const [theme, toggleTheme] = useTheme();
   const now = useNow();
   const vertical = useMedia("(max-width: 720px)");
@@ -37,6 +39,8 @@ export function App() {
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </header>
+
+      <AlertBanner alerts={alerts} now={now} />
 
       <section className={`card hero tone-${tone}`}>
         {station ? (
@@ -61,6 +65,8 @@ export function App() {
           </section>
         </>
       )}
+
+      {station && <AlertFeed alerts={alerts} now={now} />}
     </main>
   );
 }
