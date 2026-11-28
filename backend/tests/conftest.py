@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -50,7 +51,7 @@ class Harness:
 def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
     with ExitStack() as stack:
 
-        def start(**station_state: Any) -> Harness:
+        def start(*, frontend_dist: Path | None = None, **station_state: Any) -> Harness:
             clock = FakeClock(START)
             station = SimulatedStation(clock, **station_state)
             app = create_app(
@@ -58,6 +59,7 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
                 clock=clock,
                 db_path=tmp_path / "test.sqlite",
                 stations=[station.ref],
+                frontend_dist=frontend_dist,
             )
             client = stack.enter_context(TestClient(app))
             return Harness(client=client, clock=clock, station=station)

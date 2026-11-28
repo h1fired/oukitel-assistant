@@ -52,3 +52,16 @@ def test_a_new_situation_shows_up_with_the_next_telemetry(start_app):
 
     assert snap["inputW"] == 600
     assert snap["outputW"] == 250
+
+
+def test_a_client_leaving_does_not_disturb_the_others(start_app):
+    app = start_app(battery=70)
+
+    with app.live() as staying:
+        next_snapshot(staying, online)
+        with app.live() as leaving:
+            next_snapshot(leaving, online)
+        app.push_reading(battery=69)
+        snap = next_snapshot(staying, lambda s: s["battery"] == 69)
+
+    assert snap["connection"] == "online"
