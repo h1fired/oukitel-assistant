@@ -51,6 +51,16 @@ class SettingsStore:
                 (station.id, station.name, station.host, station.key, station.product_key, station.mac),
             )
 
+    def set_station_host(self, station_id: str, host: str) -> None:
+        """Remember where a registered Station was found on the LAN."""
+        with self._db:
+            self._db.execute("UPDATE stations SET host = ? WHERE id = ?", (host, station_id))
+
+    def set_station_key(self, station_id: str, key: str) -> None:
+        """Remember a registered Station's new key."""
+        with self._db:
+            self._db.execute("UPDATE stations SET key = ? WHERE id = ?", (key, station_id))
+
     def preferences(self, station_id: str) -> StationPreferences:
         """The Station's preferences; the defaults until any are saved."""
         row = self._db.execute(

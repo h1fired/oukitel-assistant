@@ -25,12 +25,27 @@ export function toneOf(link: LiveLink, station: StationSnapshot | null): Tone {
   return isLive(link, station) ? STATUS_TONE[station.status] : "stale";
 }
 
-/** The status pill's label: the browser's link first, then the Station's own status. */
+/** The status pill's label: the browser's link first, then the Station's link, then its status. */
 export function pillLabel(link: LiveLink, station: StationSnapshot | null): string {
   if (link !== "live") return copy.link[link];
   if (!station) return copy.link.connecting;
-  if (station.connection === "offline") return copy.stationOffline;
+  if (station.connection === "offline") {
+    return station.reconnect ? copy.connection.pill[station.reconnect.phase] : copy.stationOffline;
+  }
   return copy.status[station.status];
+}
+
+export function needsLogin(station: StationSnapshot | null): boolean {
+  return station?.connection === "offline" && station.reconnect?.phase === "needs-login";
+}
+
+/** "Retrying in 8s" while waiting for the next attempt; "Connecting…" during one; "" otherwise. */
+export function retryLabel(station: StationSnapshot, now: number): string {
+  const reconnect = station.reconnect;
+  if (!reconnect) return "";
+  if (reconnect.retryAt == null) return copy.connection.connecting;
+  const s = Math.max(0, Math.ceil((reconnect.retryAt - now) / 1000));
+  return s > 0 ? copy.connection.retryingIn(s < 60 ? `${s}s` : fmtDuration(s / 60)) : copy.connection.connecting;
 }
 
 /** Under the battery percentage: "Full in ≈ 2h 05m", "≈ 1h 10m left", ... */
@@ -38,7 +53,8 @@ export function timeLabel(station: StationSnapshot, now: number): string {
   const approx = station.runtimeIsEstimate ? copy.approx : "";
   switch (station.status) {
     case "no-data":
-      if (station.connection === "offline") return copy.stationOffline;
+      if (needsLogin(station)) return copy.connection.signInAgain;
+      if (station.connection === "offline") return retryLabel(station, now) || copy.stationOffline;
       return station.lastUpdate > 0 ? copy.lastUpdate(fmtAgo(station.lastUpdate, now)) : "";
     case "low-battery":
     case "on-battery":

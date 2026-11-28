@@ -1,4 +1,5 @@
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import { ConnectionBanner } from "./components/ConnectionBanner";
 import { DemoBar } from "./components/DemoBar";
 import { FeedbackToast } from "./components/FeedbackToast";
 import { FlowDiagram } from "./components/FlowDiagram";
@@ -46,6 +47,8 @@ export function App() {
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </header>
+
+      <ConnectionBanner link={link} station={station} now={now} />
 
       <section className={`card hero tone-${tone}`}>
         {station ? (

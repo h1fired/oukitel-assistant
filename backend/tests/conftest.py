@@ -58,6 +58,10 @@ class Harness:
         """Change the Simulated Station's situation; shows up with its next Telemetry."""
         self.client.portal.call(lambda: self.station.update(**values))
 
+    def script(self, action: Callable[[SimulatedStation], object]) -> None:
+        """Do something to the Simulated Station (drop its link, move it, ...) on the app's loop."""
+        self.client.portal.call(lambda: action(self.station))
+
     def snapshot(self) -> dict:
         """The Station's current snapshot, as the main screen fetches it."""
         res = self.client.get(f"/api/stations/{self.station.station_id}")
