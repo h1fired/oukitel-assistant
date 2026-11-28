@@ -11,7 +11,7 @@ import contextlib
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
 from .clock import Clock
@@ -44,6 +44,14 @@ def create_app(
             app.state.db.close()
 
     app = FastAPI(title="Oukitel Assistant", lifespan=lifespan)
+
+    @app.get("/api/stations/{station_id}")
+    async def station(station_id: str) -> dict:
+        """The Station's current snapshot."""
+        sup = supervisors.get(station_id)
+        if sup is None:
+            raise HTTPException(status_code=404, detail="Unknown Station")
+        return to_json(sup.snapshot)
 
     @app.websocket("/ws")
     async def live(ws: WebSocket) -> None:
