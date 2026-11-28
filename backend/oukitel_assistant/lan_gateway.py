@@ -27,11 +27,12 @@ import aiohttp
 
 from oukitel_protocol.cloud import OukitelCloud, OukitelCloudAuthError, OukitelCloudError
 from oukitel_protocol.const import CONTROL_PORT, DISCOVERY_PORT, DISCOVERY_PROBE_CMD
+# Private names of the vendored discovery module, reused rather than copied (a local adaptation:
+# we send the probe to more targets). Re-check them whenever the protocol is re-vendored.
 from oukitel_protocol.discovery import _broadcast_targets, _DiscoveryProtocol
 from oukitel_protocol.product import resolve_manifest
 from oukitel_protocol.protocol import OukitelAuthError, OukitelConnection, OukitelError, build_frame
 
-from . import tags
 from .gateway import (
     CloudAuthError,
     CloudStation,
@@ -184,7 +185,9 @@ class LanGateway:
     async def cloud_readings(self, region: str, email: str, password: str, station: StationRef) -> Readings:
         async def run(cloud: OukitelCloud) -> Readings:
             shadow = await cloud.get_business_attributes(station.product_key, station.mac)
-            return {tag: value for tag, value in shadow.items() if tag in tags.CLOUD_ONLY}
+            manifest = resolve_manifest(station.product_key) if station.product_key else None
+            cloud_only = manifest.cloud_only_tags() if manifest is not None else ()
+            return {tag: value for tag, value in shadow.items() if tag in cloud_only}
 
         return await self._with_cloud(
             f"fetch cloud-only Readings of station {station.id}", region, email, password, run

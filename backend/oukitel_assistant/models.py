@@ -104,6 +104,10 @@ class Model:
     def has_reading(self, tag: int) -> bool:
         return self.manifest.has_tag(tag)
 
+    def cloud_only_tags(self) -> tuple[int, ...]:
+        """The tags a Station of this Model reports only to the vendor cloud, never over the LAN."""
+        return self.manifest.cloud_only_tags()
+
 
 class UnknownModel(LookupError):
     pass

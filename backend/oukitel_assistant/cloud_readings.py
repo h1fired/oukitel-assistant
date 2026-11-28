@@ -12,9 +12,9 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from . import tags
 from .clock import Clock
 from .gateway import GatewayError, Readings, StationGateway, StationRef
+from .models import model_for
 from .settings import CloudAccount
 
 _LOGGER = logging.getLogger(__name__)
@@ -61,4 +61,5 @@ class CloudReadingsPoller:
         except Exception:  # never let the cloud take the poller down
             _LOGGER.exception("cloud-only Readings for station %s failed", station.id)
             return None
-        return {tag: value for tag, value in shadow.items() if tag in tags.CLOUD_ONLY}
+        cloud_only = model_for(station.product_key).cloud_only_tags()
+        return {tag: value for tag, value in shadow.items() if tag in cloud_only}
