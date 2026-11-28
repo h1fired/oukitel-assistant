@@ -93,3 +93,29 @@ def test_wrong_cloud_password_is_a_cloud_failure_only(start_app):
     assert snap["tempC"] == 27  # the last value fetched with the old password
     assert snap["battery"] == 55
     assert snap["connection"] == "online"
+
+
+def test_with_cloud_fetching_turned_off_nothing_is_fetched(start_app):
+    app = start_app(battery=70)
+    app.set_station_preferences(cloud_readings=False)
+    app.restart()
+    fetches_before = app.station.cloud_fetches
+
+    app.advance(900)
+
+    assert app.station.cloud_fetches == fetches_before
+    snap = app.snapshot()
+    assert snap["tempC"] is None
+    assert snap["outputVoltage"] is None
+    assert snap["connection"] == "online"
+    assert snap["battery"] == 70
+
+
+def test_turning_cloud_fetching_back_on_fetches_again(start_app):
+    app = start_app(temp_c=27)
+    app.set_station_preferences(cloud_readings=False)
+    app.restart()
+    app.set_station_preferences(cloud_readings=True)
+    app.restart()
+
+    assert app.snapshot()["tempC"] == 27

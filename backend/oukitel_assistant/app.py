@@ -59,6 +59,8 @@ def create_app(
 
     def cloud_poller(station: StationRef) -> CloudReadingsPoller | None:
         store: SettingsStore = app.state.settings
+        if not store.preferences(station.id).cloud_readings:
+            return None
         return CloudReadingsPoller(gateway, clock, store.cloud_account)
 
     @contextlib.asynccontextmanager
