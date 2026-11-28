@@ -3,19 +3,15 @@
 from conftest import START, next_snapshot, online
 
 
-def snapshot(app) -> dict:
-    return app.client.get("/api/stations/demo").json()
-
-
 def test_after_two_minutes_of_silence_the_station_is_stale(start_app):
     app = start_app(battery=70, loads={"ac": 100})
     app.update_station(silent=True)
 
     app.advance(119)
-    assert snapshot(app)["connection"] == "online"
+    assert app.snapshot()["connection"] == "online"
 
     app.advance(2)
-    snap = snapshot(app)
+    snap = app.snapshot()
     assert snap["connection"] == "stale"
     assert snap["status"] == "no-data"
     assert snap["lastUpdate"] == START * 1000  # the last Telemetry it did send
@@ -27,7 +23,7 @@ def test_regular_telemetry_keeps_the_station_online(start_app):
 
     app.advance(300)
 
-    assert snapshot(app)["connection"] == "online"
+    assert app.snapshot()["connection"] == "online"
 
 
 def test_going_stale_is_pushed_to_live_clients(start_app):
@@ -46,11 +42,11 @@ def test_when_telemetry_resumes_the_station_is_online_again(start_app):
     app = start_app(battery=70, loads={"ac": 100}, telemetry_interval_s=2)
     app.update_station(silent=True)
     app.advance(150)
-    assert snapshot(app)["connection"] == "stale"
+    assert app.snapshot()["connection"] == "stale"
 
     app.update_station(silent=False)
     app.advance(2)
 
-    snap = snapshot(app)
+    snap = app.snapshot()
     assert snap["connection"] == "online"
     assert snap["lastUpdate"] == (START + 152) * 1000

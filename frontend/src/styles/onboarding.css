@@ -1,0 +1,67 @@
+/* Onboarding wizard. Uses the theme tokens; class names are prefixed so the main screen's stay free. */
+
+.wz-screen { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; }
+
+.wz-card {
+  width: 100%; max-width: 420px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+  padding: 24px; box-shadow: var(--shadow);
+}
+.wz-center { display: grid; gap: 12px; justify-items: center; text-align: center; }
+
+.wz-brand { color: var(--muted); font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+
+.wz-progress { display: flex; gap: 6px; margin: 10px 0 18px; }
+.wz-dot { height: 4px; flex: 1; border-radius: 999px; background: var(--surface-2); transition: background 0.3s ease; }
+.wz-dot.on { background: var(--in); }
+
+.wz-form { display: grid; gap: 14px; }
+.wz-title { font-size: 20px; font-weight: 700; }
+.wz-muted { color: var(--muted); font-size: 14px; margin: 0; }
+.wz-note {
+  margin: 0; padding: 8px 12px; border-radius: 10px; font-size: 13px;
+  background: color-mix(in srgb, var(--out) 12%, transparent); color: var(--out);
+}
+
+.wz-field { display: grid; gap: 6px; }
+.wz-label { font-size: 13px; color: var(--muted); font-weight: 600; }
+.wz-input {
+  width: 100%; padding: 10px 12px; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.wz-input:focus { outline: none; border-color: var(--in); box-shadow: 0 0 0 3px color-mix(in srgb, var(--in) 20%, transparent); }
+
+.wz-segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.wz-segmented button { border: 0; background: transparent; padding: 7px 6px; border-radius: 8px; cursor: pointer; color: var(--muted); font-size: 14px; }
+.wz-segmented button.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
+
+.wz-choices { display: grid; gap: 8px; }
+.wz-choice {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer;
+  border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2);
+}
+.wz-choice.active { border-color: var(--in); background: color-mix(in srgb, var(--in) 8%, var(--surface-2)); }
+.wz-choice input { accent-color: var(--in); margin: 0; }
+.wz-choice > span { display: grid; }
+
+.wz-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+.wz-btn {
+  border: 1px solid var(--border); background: var(--surface-2); border-radius: 12px;
+  padding: 11px 14px; cursor: pointer; font-weight: 600;
+}
+.wz-btn:disabled { opacity: 0.6; cursor: default; }
+.wz-primary { background: var(--in); border-color: var(--in); color: var(--bg); }
+
+.wz-error {
+  margin: 0; padding: 10px 12px; border-radius: 10px; font-size: 14px;
+  background: color-mix(in srgb, var(--low) 12%, transparent); color: var(--low);
+}
+
+.wz-searching { display: flex; align-items: center; gap: 12px; padding: 18px 0; color: var(--muted); }
+.wz-spinner {
+  width: 20px; height: 20px; flex: none; border-radius: 50%;
+  border: 2px solid var(--surface-2); border-top-color: var(--in);
+  animation: wz-spin 0.9s linear infinite;
+}
+@keyframes wz-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .wz-spinner { animation-duration: 3s; } }

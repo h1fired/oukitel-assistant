@@ -3,6 +3,9 @@
 Tests talk to the app only through HTTP/WebSocket, exactly like the frontend does. Anything that
 must run on the app's event loop (advancing the Clock, scripting the Simulated Station) goes
 through the TestClient's portal.
+
+``start_app()`` returns an app whose Station is already onboarded (through the onboarding API);
+``start_app(onboarded=False)`` returns a fresh app that still needs the wizard.
 """
 
 from __future__ import annotations
@@ -10,7 +13,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -26,12 +29,15 @@ from oukitel_assistant.simulated import SimulatedStation
 # 2026-01-15 12:00:00 UTC, an arbitrary fixed start for the fake Clock.
 START = 1_768_478_400.0
 
+CREDENTIALS = {"region": "EU", "email": "owner@example.com", "password": "correct horse"}
+
 
 @dataclass
 class Harness:
     client: TestClient
     clock: FakeClock
     station: SimulatedStation
+    _relaunch: Callable[[], TestClient] = field(repr=False)
 
     def advance(self, seconds: float) -> None:
         """Move the fake Clock forward, letting everything scheduled on it run."""
@@ -45,39 +51,75 @@ class Harness:
         """Change the Simulated Station's situation; shows up with its next Telemetry."""
         self.client.portal.call(lambda: self.station.update(**values))
 
+    def snapshot(self) -> dict:
+        """The Station's current snapshot, as the main screen fetches it."""
+        res = self.client.get(f"/api/stations/{self.station.station_id}")
+        assert res.status_code == 200, res.text
+        return res.json()
+
     def live(self) -> WebSocketTestSession:
         return self.client.websocket_connect("/ws")
+
+    def restart(self) -> None:
+        """Stop the app and start it again on the same database; the Station itself keeps running."""
+        self.client = self._relaunch()
+
+    # ---- onboarding, as the wizard does it --------------------------------
+    def cloud_login(self, **overrides: Any):
+        return self.client.post("/api/onboarding/cloud-login", json={**CREDENTIALS, **overrides})
+
+    def add_station(self, **body: Any):
+        return self.client.post("/api/onboarding/station", json=body)
+
+    def onboard(self) -> None:
+        assert self.cloud_login().status_code == 200
+        assert self.add_station(stationId=self.station.station_id).status_code == 200
 
 
 @pytest.fixture
 def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
     with ExitStack() as stack:
 
-        def start(*, frontend_dist: Path | None = None, demo: bool = True, **station_state: Any) -> Harness:
+        def start(
+            *,
+            frontend_dist: Path | None = None,
+            onboarded: bool = True,
+            demo: bool = False,
+            **station_state: Any,
+        ) -> Harness:
             clock = FakeClock(START)
             station = SimulatedStation(clock, **station_state)
-            app = create_app(
-                gateway=station,
-                clock=clock,
-                db_path=tmp_path / "test.sqlite",
-                stations=[station.ref],
-                frontend_dist=frontend_dist,
-                demo_station=station if demo else None,
-            )
-            client = stack.enter_context(TestClient(app))
-            return Harness(client=client, clock=clock, station=station)
+            running: list[ExitStack] = []
+
+            def stop() -> None:
+                if running:
+                    running.pop().close()
+
+            def launch() -> TestClient:
+                stop()
+                app = create_app(
+                    gateway=station,
+                    clock=clock,
+                    db_path=tmp_path / "test.sqlite",
+                    frontend_dist=frontend_dist,
+                    demo=demo,
+                )
+                run = ExitStack()
+                client = run.enter_context(TestClient(app))
+                running.append(run)
+                return client
+
+            stack.callback(stop)
+            harness = Harness(client=launch(), clock=clock, station=station, _relaunch=launch)
+            if onboarded:
+                harness.onboard()
+            return harness
 
         yield start
 
 
-RECEIVE_TIMEOUT_S = 5.0
-
-
-def receive_json(ws: WebSocketTestSession, timeout: float = RECEIVE_TIMEOUT_S) -> Any:
-    """Like ``ws.receive_json()`` but fails the test instead of hanging when nothing arrives.
-
-    Starlette's test session has no receive timeout, so a missing message would block forever.
-    """
+def receive_json(ws: WebSocketTestSession, timeout: float = 5.0) -> dict:
+    """Like ``ws.receive_json()`` but fails instead of hanging when nothing arrives."""
 
     async def receive() -> Any:
         with anyio.fail_after(timeout):

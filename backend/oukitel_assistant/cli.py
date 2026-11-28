@@ -2,9 +2,11 @@
 
     uv run --project backend oukitel-assistant --demo
 
-``--demo`` wires the app with the Simulated Station; its situations (charging, outage, ...) can
-be picked on the main screen. Without it the app would talk to a real
-Station over the LAN, which arrives with the onboarding and LAN gateway tickets.
+``--demo`` wires the app with the Simulated Station. The first run walks the onboarding wizard
+against its fake Cloud Account (any email and password work); after that the demo Station is
+remembered in ``data/demo.sqlite``. The Simulated Station's situations (charging, outage, ...)
+can be picked on the main screen. Without ``--demo`` the app would talk to a real Station over
+the LAN, which arrives with the LAN gateway ticket.
 """
 
 from __future__ import annotations
@@ -53,9 +55,8 @@ def main(argv: list[str] | None = None) -> int:
         gateway=station,
         clock=clock,
         db_path=args.data_dir / "demo.sqlite",
-        stations=[station.ref],
         frontend_dist=dist,
-        demo_station=station,
+        demo=True,
     )
     print(f"Oukitel Assistant (demo) on http://localhost:{args.port}  (other devices: http://<this-pc-ip>:{args.port})")
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")

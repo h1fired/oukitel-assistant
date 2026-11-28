@@ -4,8 +4,7 @@ Everything that leaves the process goes through this interface. Implementations:
 - ``SimulatedStation`` (``simulated.py``): in-memory, scriptable; demo mode and tests.
 - LAN gateway (later): thin glue over the vendored ``oukitel_protocol``.
 
-Later tickets extend it with the Cloud Account (login, cloud-only Readings), LAN discovery by
-MAC, and writes on the link for Controls.
+Later tickets extend it with cloud-only Readings and writes on the link for Controls.
 """
 
 from __future__ import annotations
@@ -26,9 +25,37 @@ class StationRef:
     id: str
     name: str
     model: str
-    host: str
-    key: str
-    product_key: str = "p11uve"  # identifies the Model (see models.py)
+    host: str  # last known LAN address
+    key: str  # the Station's authKey, from the Cloud Account
+    product_key: str = ""  # identifies the Model, e.g. "p11uve"
+    mac: str = ""  # 12 lowercase hex digits; how the Station is found on the LAN
+
+
+@dataclass(frozen=True)
+class CloudStation:
+    """A Station bound to the Cloud Account, as the vendor cloud lists it."""
+
+    id: str
+    name: str
+    product_key: str
+    key: str  # authKey (base64); a secret, never sent to the browser
+    mac: str  # 12 lowercase hex digits (the cloud's deviceKey)
+
+
+class GatewayError(Exception):
+    """Something outside the process did not work out."""
+
+
+class CloudAuthError(GatewayError):
+    """The Cloud Account rejected the email/password (or the account is not in that region)."""
+
+
+class CloudUnavailableError(GatewayError):
+    """The vendor cloud could not be reached or answered nonsense."""
+
+
+class StationUnreachableError(GatewayError):
+    """No Station answered at that host, or it refused the key."""
 
 
 class StationLink(Protocol):
@@ -42,4 +69,17 @@ class StationLink(Protocol):
 
 
 class StationGateway(Protocol):
-    async def open_link(self, station: StationRef) -> StationLink: ...
+    async def login(self, region: str, email: str, password: str) -> list[CloudStation]:
+        """Log in to the Cloud Account; returns the Stations bound to it.
+
+        ``region`` is "EU", "US" or "CN". Raises CloudAuthError or CloudUnavailableError.
+        """
+        ...
+
+    async def discover(self, mac: str) -> str | None:
+        """Find a Station on the LAN by MAC; returns its host, or None when nothing answers."""
+        ...
+
+    async def open_link(self, station: StationRef) -> StationLink:
+        """Connect to a Station at ``station.host``. Raises StationUnreachableError."""
+        ...

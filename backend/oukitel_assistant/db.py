@@ -11,7 +11,25 @@ import sqlite3
 from pathlib import Path
 
 # Append-only. Migration N (1-based) brings the schema from version N-1 to N.
-MIGRATIONS: list[str] = []
+MIGRATIONS: list[str] = [
+    # 1. Settings store: the Cloud Account (one row) and the Station registry.
+    """
+    CREATE TABLE cloud_account (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        region TEXT NOT NULL,
+        email TEXT NOT NULL,
+        password TEXT NOT NULL
+    );
+    CREATE TABLE stations (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        host TEXT NOT NULL,
+        key TEXT NOT NULL,
+        product_key TEXT NOT NULL,
+        mac TEXT NOT NULL
+    );
+    """,
+]
 
 
 def open_database(path: Path) -> sqlite3.Connection:

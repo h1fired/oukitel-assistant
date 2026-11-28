@@ -8,6 +8,7 @@ does not say (default battery capacity, firmware quirks) is curated here per pro
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 from typing import Literal
 
 from oukitel_protocol.product import ProductManifest, resolve_manifest
@@ -74,8 +75,18 @@ _CURATED: dict[str, dict] = {
 _FALLBACK_CAPACITY_WH = 1024
 
 
+def model_name(product_key: str) -> str:
+    """Display name of a Model, e.g. "P1000E/P1500E Plus"; the product key when unknown."""
+    try:
+        return model_for(product_key).name
+    except UnknownModel:
+        return product_key
+
+
+@cache
 def model_for(product_key: str) -> Model:
-    manifest = resolve_manifest(product_key)
+    """The Model for a product key. Raises UnknownModel when no thing model is known for it."""
+    manifest = resolve_manifest(product_key) if product_key else None
     if manifest is None:
         raise UnknownModel(product_key)
     curated = _CURATED.get(product_key, {})

@@ -1,0 +1,58 @@
+// REST calls to the backend (`backend/oukitel_assistant/app.py`). Live data goes over /ws instead.
+
+export type Region = "EU" | "US" | "CN";
+
+export interface RegisteredStation {
+  id: string;
+  name: string;
+  model: string;
+  host: string;
+}
+
+export interface AppState {
+  onboarded: boolean;
+  /** The server runs against the Simulated Station; any Cloud Account login works. */
+  demo: boolean;
+  stations: RegisteredStation[];
+}
+
+/** A Station bound to the Cloud Account (its key stays on the server). */
+export interface CloudStation {
+  id: string;
+  name: string;
+  model: string;
+}
+
+/** A failed call. `code` is stable (e.g. "wrong-credentials"); `message` is the server's English text. */
+export class ApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init?: { body: unknown }): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, init && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(init.body) });
+  } catch {
+    throw new ApiError("network", "The dashboard server can't be reached.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail = data?.detail;
+    if (detail && typeof detail.code === "string") throw new ApiError(detail.code, String(detail.message ?? ""));
+    throw new ApiError(`http-${res.status}`, "");
+  }
+  return data as T;
+}
+
+export const api = {
+  app: () => call<AppState>("/api/app"),
+  cloudLogin: (body: { region: Region; email: string; password: string }) =>
+    call<{ stations: CloudStation[] }>("/api/onboarding/cloud-login", { body }),
+  addStation: (body: { stationId: string; name?: string; host?: string }) =>
+    call<{ station: RegisteredStation }>("/api/onboarding/station", { body }),
+};

@@ -7,11 +7,9 @@ from conftest import START
 def test_the_current_snapshot_is_served_over_rest(start_app):
     app = start_app(battery=40)
 
-    res = app.client.get("/api/stations/demo")
+    snap = app.snapshot()
 
-    assert res.status_code == 200
-    snap = res.json()
-    assert snap["id"] == "demo"
+    assert snap["id"] == app.station.station_id
     assert snap["name"] == "Demo Station"
     assert snap["connection"] == "online"
     assert snap["battery"] == 40
@@ -24,10 +22,6 @@ def test_an_unknown_station_is_not_found(start_app):
     assert app.client.get("/api/stations/nope").status_code == 404
 
 
-def snapshot(app) -> dict:
-    return app.client.get("/api/stations/demo").json()
-
-
 def ports_of(snap: dict) -> dict[str, dict]:
     return {p["id"]: p for p in snap["ports"]}
 
@@ -35,7 +29,7 @@ def ports_of(snap: dict) -> dict[str, dict]:
 def test_every_port_of_the_model_reports_its_power(start_app):
     app = start_app(loads={"ac": 96, "usb1": 7, "typec1": 18, "dc": 12})
 
-    snap = snapshot(app)
+    snap = app.snapshot()
 
     assert [p["id"] for p in snap["ports"]] == ["ac", "usb1", "usb2", "typec1", "typec2", "dc"]
     ports = ports_of(snap)
@@ -53,7 +47,7 @@ def test_every_port_of_the_model_reports_its_power(start_app):
 def test_a_port_switched_off_draws_nothing(start_app):
     app = start_app(loads={"ac": 96, "dc": 12}, ports_on={"ac": False})
 
-    ports = ports_of(snapshot(app))
+    ports = ports_of(app.snapshot())
 
     assert ports["ac"]["on"] is False
     assert ports["ac"]["watts"] == 0
@@ -64,7 +58,7 @@ def test_a_port_switched_off_draws_nothing(start_app):
 def test_input_is_split_into_grid_and_solar(start_app):
     app = start_app(battery=50, ac_input_w=300, dc_input_w=120, loads={"ac": 100})
 
-    snap = snapshot(app)
+    snap = app.snapshot()
 
     assert snap["acInputW"] == 300
     assert snap["dcInputW"] == 120
@@ -75,7 +69,7 @@ def test_input_is_split_into_grid_and_solar(start_app):
 def test_without_any_input_the_station_is_on_battery(start_app):
     app = start_app(battery=70, loads={"ac": 150})
 
-    snap = snapshot(app)
+    snap = app.snapshot()
 
     assert snap["onBattery"] is True
     assert snap["chargeW"] == -150
@@ -84,7 +78,7 @@ def test_without_any_input_the_station_is_on_battery(start_app):
 def test_with_input_the_station_is_not_on_battery(start_app):
     app = start_app(battery=70, ac_input_w=450, loads={"ac": 150})
 
-    snap = snapshot(app)
+    snap = app.snapshot()
 
     assert snap["onBattery"] is False
     assert snap["chargeW"] == 300
@@ -93,7 +87,7 @@ def test_with_input_the_station_is_not_on_battery(start_app):
 def test_a_full_battery_passes_the_grid_through_to_the_loads(start_app):
     app = start_app(battery=100, ac_input_w=500, loads={"ac": 140})
 
-    snap = snapshot(app)
+    snap = app.snapshot()
 
     # the firmware counts passthrough in total input but not in the AC charging share
     assert snap["acInputW"] == 140
@@ -110,7 +104,7 @@ def test_on_battery_with_the_5940_sentinel_the_runtime_is_estimated(start_app):
     # 50 % of 1024 Wh = 512 Wh; at 512 W that lasts one hour
     app = start_app(battery=50, loads={"ac": 512})
 
-    snap = snapshot(app)
+    snap = app.snapshot()
 
     assert snap["runtimeMin"] == 60
     assert snap["runtimeIsEstimate"] is True
@@ -120,7 +114,7 @@ def test_on_battery_with_the_5940_sentinel_the_runtime_is_estimated(start_app):
 def test_on_battery_a_plausible_reported_runtime_is_used(start_app):
     app = start_app(battery=50, loads={"ac": 512}, reported_remaining_min=95)
 
-    snap = snapshot(app)
+    snap = app.snapshot()
 
     assert snap["runtimeMin"] == 95
     assert snap["runtimeIsEstimate"] is False
@@ -130,7 +124,7 @@ def test_while_charging_the_time_to_full_is_estimated(start_app):
     # 50 % of 1024 Wh missing; at a net 256 W into the battery that takes two hours
     app = start_app(battery=50, ac_input_w=356, loads={"ac": 100})
 
-    snap = snapshot(app)
+    snap = app.snapshot()
 
     assert snap["fullInMin"] == 120
     assert snap["runtimeIsEstimate"] is True
@@ -140,7 +134,7 @@ def test_while_charging_the_time_to_full_is_estimated(start_app):
 def test_while_charging_a_plausible_reported_time_to_full_is_used(start_app):
     app = start_app(battery=50, ac_input_w=356, loads={"ac": 100}, reported_remaining_min=110)
 
-    snap = snapshot(app)
+    snap = app.snapshot()
 
     assert snap["fullInMin"] == 110
     assert snap["runtimeIsEstimate"] is False
@@ -149,7 +143,7 @@ def test_while_charging_a_plausible_reported_time_to_full_is_used(start_app):
 def test_a_full_battery_has_neither_runtime_nor_time_to_full(start_app):
     app = start_app(battery=100, ac_input_w=500, loads={"ac": 140})
 
-    snap = snapshot(app)
+    snap = app.snapshot()
 
     assert snap["runtimeMin"] is None
     assert snap["fullInMin"] is None
@@ -169,11 +163,11 @@ def test_a_full_battery_has_neither_runtime_nor_time_to_full(start_app):
 def test_status_follows_the_situation(start_app, situation, status):
     app = start_app(**situation)
 
-    assert snapshot(app)["status"] == status
+    assert app.snapshot()["status"] == status
 
 
 def test_temperature_is_unknown_until_the_cloud_reports_it(start_app):
     # p11uve reports temperature only to the cloud, never over the LAN
     app = start_app()
 
-    assert snapshot(app)["tempC"] is None
+    assert app.snapshot()["tempC"] is None
