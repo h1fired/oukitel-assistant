@@ -1,5 +1,7 @@
 """Controls and Guarded Controls through the API: what the snapshot offers, and changing it."""
 
+from conftest import next_snapshot, online
+
 
 def test_the_snapshot_offers_only_the_controls_the_model_has(start_app):
     app = start_app(ports_on={"ac": True, "dc": False})
@@ -42,3 +44,65 @@ def test_an_unguarded_control_applies_directly(start_app):
     assert res.status_code == 200, res.text
     assert res.json()["confirmed"] is True
     assert app.snapshot()["controls"]["led"]["value"] == "flash"
+
+
+def test_turning_a_port_off_without_confirmation_is_refused_and_nothing_is_written(start_app):
+    app = start_app(loads={"ac": 96})
+
+    res = app.control("acPort", False)
+
+    assert res.status_code == 409
+    detail = res.json()["detail"]
+    assert detail["code"] == "confirmation-required"
+    assert "AC" in detail["message"] and "96 W" in detail["message"]
+    app.advance(2)  # the next Telemetry still has the Port on
+    port = {p["id"]: p for p in app.snapshot()["ports"]}["ac"]
+    assert port["on"] is True
+    assert port["watts"] == 96
+
+
+def test_a_confirmed_port_off_is_applied_and_shows_in_the_next_snapshot(start_app):
+    app = start_app(loads={"ac": 96, "usb1": 5})
+
+    with app.live() as ws:
+        next_snapshot(ws, online)
+        res = app.control("acPort", False, confirmed=True)
+        snap = next_snapshot(ws, lambda s: s["controls"]["acPort"]["value"] is False)
+
+    assert res.status_code == 200, res.text
+    assert res.json()["confirmed"] is True
+    port = {p["id"]: p for p in snap["ports"]}["ac"]
+    assert port["on"] is False
+    assert port["watts"] == 0
+    assert snap["outputW"] == 5
+
+
+def test_turning_a_port_on_needs_no_confirmation(start_app):
+    app = start_app(loads={"dc": 12}, ports_on={"dc": False})
+
+    res = app.control("dcPort", True)
+
+    assert res.status_code == 200, res.text
+    port = {p["id"]: p for p in app.snapshot()["ports"]}["dc"]
+    assert port["on"] is True
+    assert port["watts"] == 12
+
+
+def test_changing_the_output_frequency_needs_confirmation(start_app):
+    app = start_app()
+
+    refused = app.control("outputFrequency", 60)
+    assert refused.status_code == 409
+    assert "60 Hz" in refused.json()["detail"]["message"]
+    assert app.snapshot()["controls"]["outputFrequency"]["value"] == 50
+
+    applied = app.control("outputFrequency", 60, confirmed=True)
+    assert applied.status_code == 200, applied.text
+    assert app.snapshot()["controls"]["outputFrequency"]["value"] == 60
+
+
+def test_the_ac_charge_limit_applies_directly(start_app):
+    app = start_app()
+
+    assert app.control("acChargeLimit", 80).status_code == 200
+    assert app.snapshot()["controls"]["acChargeLimit"]["value"] == 80
