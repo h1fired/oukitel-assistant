@@ -17,6 +17,9 @@ from .gateway import Readings, StationRef
 from .models import Model, PortKind, PortSpec
 
 Connection = Literal["online", "stale", "offline"]
+Status = Literal["no-data", "low-battery", "on-battery", "full", "charging", "idle"]
+
+DEFAULT_LOW_BATTERY_PCT = 20
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,7 @@ class StationSnapshot:
     runtime_min: float | None  # time left on battery
     full_in_min: float | None  # time to full
     runtime_is_estimate: bool  # the time shown is the dashboard's estimate, not the Station's
+    status: Status
     ports: tuple[Port, ...]
 
 
@@ -74,6 +78,7 @@ def derive(
     state: StationState,
     *,
     capacity_wh: float | None = None,
+    low_battery_pct: float = DEFAULT_LOW_BATTERY_PCT,
 ) -> StationSnapshot:
     """The snapshot of ``station``. ``capacity_wh`` defaults to the Model's battery capacity."""
     r = state.readings
@@ -90,6 +95,7 @@ def derive(
     runtime_min, full_in_min, estimated = _times(
         battery, charge_w, _reported_remaining(model, r), capacity_wh or model.default_capacity_wh
     )
+    on_battery = state.last_update > 0 and input_w == 0
     return StationSnapshot(
         id=station.id,
         name=station.name,
@@ -103,10 +109,11 @@ def derive(
         output_w=output_w,
         charge_w=charge_w,
         # There is no mains Reading: no input at all means the loads run from the battery.
-        on_battery=state.last_update > 0 and input_w == 0,
+        on_battery=on_battery,
         runtime_min=runtime_min,
         full_in_min=full_in_min,
         runtime_is_estimate=estimated,
+        status=_status(state.connection, on_battery, battery, charge_w, low_battery_pct),
         ports=tuple(_port(spec, r) for spec in model.ports),
     )
 
@@ -138,6 +145,19 @@ def _times(
             return None, reported_min, False
         return None, round(capacity_wh * (100 - battery) / 100 / charge_w * 60), True
     return None, None, False
+
+
+def _status(connection: Connection, on_battery: bool, battery: float, charge_w: float, low_pct: float) -> Status:
+    """In priority order: no data, low battery, on battery, full, charging, idle."""
+    if connection != "online":
+        return "no-data"
+    if on_battery:
+        return "low-battery" if battery < low_pct else "on-battery"
+    if battery >= 100:
+        return "full"
+    if charge_w > 0:
+        return "charging"
+    return "idle"
 
 
 def _port(spec: PortSpec, r: Mapping[int, object]) -> Port:
@@ -174,6 +194,7 @@ def to_json(snapshot: StationSnapshot) -> dict[str, Any]:
         "runtimeMin": snapshot.runtime_min,
         "fullInMin": snapshot.full_in_min,
         "runtimeIsEstimate": snapshot.runtime_is_estimate,
+        "status": snapshot.status,
         "ports": [_port_json(p) for p in snapshot.ports],
     }
 

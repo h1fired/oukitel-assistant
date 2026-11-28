@@ -1,5 +1,6 @@
 """The full Station snapshot over REST: what the main screen shows, derived from Readings."""
 
+import pytest
 from conftest import START
 
 
@@ -152,3 +153,20 @@ def test_a_full_battery_has_neither_runtime_nor_time_to_full(start_app):
 
     assert snap["runtimeMin"] is None
     assert snap["fullInMin"] is None
+
+
+@pytest.mark.parametrize(
+    ("situation", "status"),
+    [
+        (dict(battery=14, loads={"ac": 100}), "low-battery"),
+        (dict(battery=20, loads={"ac": 100}), "on-battery"),
+        (dict(battery=100, ac_input_w=500, loads={"ac": 100}), "full"),
+        (dict(battery=60, ac_input_w=400, loads={"ac": 100}), "charging"),
+        (dict(battery=60, dc_input_w=200, loads={"ac": 100}), "charging"),
+        (dict(battery=60, ac_input_w=100, loads={"ac": 100}), "idle"),
+    ],
+)
+def test_status_follows_the_situation(start_app, situation, status):
+    app = start_app(**situation)
+
+    assert snapshot(app)["status"] == status
