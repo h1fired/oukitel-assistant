@@ -40,6 +40,10 @@ def went_offline(state: StationState) -> StationState:
     return replace(state, connection="offline")
 
 
+def went_stale(state: StationState) -> StationState:
+    return replace(state, connection="stale")
+
+
 @dataclass(frozen=True)
 class Port:
     id: str

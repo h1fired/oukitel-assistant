@@ -58,6 +58,7 @@ class SimulatedStation:
         self._interval = telemetry_interval_s
         self._jitter = load_jitter_w
         self._rng = random.Random(seed)
+        self._silent = False
         self._links: set[_SimulatedLink] = set()
         self.update(loads=loads or {}, ports_on=ports_on or {})
 
@@ -79,11 +80,13 @@ class SimulatedStation:
         loads: Mapping[str, float] | None = None,
         ports_on: Mapping[str, bool] | None = None,
         reported_remaining_min: int | None = None,
+        silent: bool | None = None,
     ) -> None:
         """Change the situation; it shows up with the next periodic Telemetry.
 
         ``ac_input_w`` / ``dc_input_w`` are what the grid / solar can deliver; ``loads`` is what
-        is plugged into each Port (W). Anything not named keeps its current value.
+        is plugged into each Port (W). ``silent`` keeps the link up but stops Telemetry, like a
+        real Station that lost its internet access. Anything not named keeps its current value.
         """
         if battery is not None:
             self._battery = float(battery)
@@ -101,6 +104,8 @@ class SimulatedStation:
             self._on[port] = bool(on)
         if reported_remaining_min is not None:
             self._reported_remaining_min = reported_remaining_min
+        if silent is not None:
+            self._silent = silent
         self._loads = dict(self._base_loads)
 
     def push_reading(self, **situation: object) -> None:
@@ -162,7 +167,8 @@ class SimulatedStation:
         while True:
             await self._clock.sleep(self._interval)
             self._step(self._interval)
-            link.deliver(self._telemetry())
+            if not self._silent:
+                link.deliver(self._telemetry())
 
     def _forget(self, link: _SimulatedLink) -> None:
         self._links.discard(link)
