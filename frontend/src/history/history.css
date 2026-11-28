@@ -1,12 +1,6 @@
 /* History card: 24 h chart (uPlot) and 7-day Energy bars. */
 
 .history .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.history .segmented { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 2px; }
-.history .segmented button {
-  border: 0; background: transparent; padding: 5px 11px; border-radius: 8px; cursor: pointer; color: var(--muted); font-size: 13px;
-}
-.history .segmented button.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
-.history .segmented button:focus-visible { outline: 2px solid var(--out); outline-offset: 1px; }
 
 .history-empty { color: var(--muted); font-size: 14px; margin: 0; min-height: 120px; display: grid; place-items: center; text-align: center; }
 

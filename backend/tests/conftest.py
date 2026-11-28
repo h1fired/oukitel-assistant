@@ -11,7 +11,9 @@ through the TestClient's portal.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import timedelta, timezone, tzinfo
@@ -61,6 +63,23 @@ class Harness:
         res = self.client.get(f"/api/stations/{self.station.station_id}")
         assert res.status_code == 200, res.text
         return res.json()
+
+    def control(self, control: str, value: Any, **extra: Any):
+        """Change a Control, as the dashboard does (``confirmed=True`` for a Guarded Control)."""
+        body = {"control": control, "value": value, **extra}
+        return self.client.post(f"/api/stations/{self.station.station_id}/controls", json=body)
+
+    def control_while_time_passes(self, control: str, value: Any, *, step: float = 1.0, max_s: float = 60, **extra: Any):
+        """Change a Control while the fake Clock keeps moving, for changes that only resolve
+        after a while (e.g. a Station that never confirms)."""
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.control, control, value, **extra)
+            waited = 0.0
+            while not pending.done() and waited < max_s:
+                self.advance(step)
+                waited += step
+                time.sleep(0.01)  # let the request reach the app
+            return pending.result(timeout=5)
 
     def live(self) -> WebSocketTestSession:
         return self.client.websocket_connect("/ws")

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Segmented } from "../components/inputs";
 import { copy } from "../copy";
 import type { Theme } from "../theme";
 import { EnergyBars } from "./EnergyBars";
@@ -29,20 +30,7 @@ export function HistoryCard({ data, theme }: { data: HistoryData; theme: Theme }
     <section className="card history">
       <div className="card-head">
         <h2 className="section-title">{copy.history.title}</h2>
-        <div className="segmented" role="radiogroup" aria-label={copy.history.range}>
-          {ranges.map((r) => (
-            <button
-              key={r.value}
-              type="button"
-              role="radio"
-              aria-checked={r.value === range}
-              className={r.value === range ? "active" : ""}
-              onClick={() => setRange(r.value)}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
+        <Segmented label={copy.history.range} value={range} options={ranges} onChange={setRange} />
       </div>
       {body}
     </section>
