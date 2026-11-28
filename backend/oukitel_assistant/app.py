@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import tzinfo
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -19,6 +20,8 @@ from pydantic import BaseModel, Field
 from .clock import Clock
 from .db import open_database
 from .gateway import StationGateway, StationRef
+from .history import HistoryRecorder, HistoryStore
+from .history_api import history_routes
 from .onboarding import Onboarding, OnboardingError
 from .models import model_name
 from .settings import SettingsStore
@@ -34,13 +37,15 @@ def create_app(
     db_path: Path,
     frontend_dist: Path | None = None,
     demo: bool = False,
+    local_tz: tzinfo | None = None,
 ) -> FastAPI:
     """The Stations to supervise come from the Station registry: on startup the app reconnects
     to every registered Station, and onboarding adds new ones while it runs.
 
     ``demo`` means the gateway is the Simulated Station; its situations can then be picked over
-    the API."""
+    the API. ``local_tz`` is where History's days begin (None: this computer's time zone)."""
     supervisors: dict[str, StationSupervisor] = {}
+    recorders: dict[str, HistoryRecorder] = {}
     listeners: list[Callable[[StationSnapshot], None]] = []
 
     def broadcast(snapshot: StationSnapshot) -> None:
@@ -50,8 +55,13 @@ def create_app(
     async def supervise(station: StationRef) -> None:
         if (old := supervisors.pop(station.id, None)) is not None:
             await old.stop()
+        if (old_recorder := recorders.pop(station.id, None)) is not None:
+            await old_recorder.stop()
         sup = StationSupervisor(station, gateway, clock)
         sup.subscribe(broadcast)
+        recorder = recorders[station.id] = HistoryRecorder(station.id, app.state.history, clock)
+        sup.subscribe(recorder.observe)
+        recorder.start()
         supervisors[station.id] = sup
         await sup.start()
         broadcast(sup.snapshot)
@@ -60,6 +70,7 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db = open_database(db_path)
         app.state.settings = SettingsStore(db)
+        app.state.history = HistoryStore(db, local_tz)
         app.state.onboarding = Onboarding(gateway, app.state.settings, supervise)
         for station in app.state.settings.stations():
             await supervise(station)
@@ -68,6 +79,8 @@ def create_app(
         finally:
             for sup in supervisors.values():
                 await sup.stop()
+            for recorder in recorders.values():
+                await recorder.stop()
             db.close()
 
     app = FastAPI(title="Oukitel Assistant", lifespan=lifespan)
@@ -112,6 +125,8 @@ def create_app(
         if sup is None:
             raise HTTPException(status_code=404, detail="Unknown Station")
         return to_json(sup.snapshot)
+
+    app.include_router(history_routes(clock, lambda station_id: station_id in supervisors))
 
     if demo:
         if not isinstance(gateway, SimulatedStation):

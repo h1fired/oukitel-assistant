@@ -14,6 +14,7 @@ import json
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, field
+from datetime import timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,10 @@ from oukitel_assistant.simulated import SimulatedStation
 
 # 2026-01-15 12:00:00 UTC, an arbitrary fixed start for the fake Clock.
 START = 1_768_478_400.0
+
+# The fake "local time" of the machine the app runs on (History splits days by local time):
+# fixed, so tests do not depend on the time zone of the computer running them.
+LOCAL_TZ = timezone(timedelta(hours=2))
 
 CREDENTIALS = {"region": "EU", "email": "owner@example.com", "password": "correct horse"}
 
@@ -85,6 +90,7 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
             frontend_dist: Path | None = None,
             onboarded: bool = True,
             demo: bool = False,
+            local_tz: tzinfo = LOCAL_TZ,
             **station_state: Any,
         ) -> Harness:
             clock = FakeClock(START)
@@ -103,6 +109,7 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
                     db_path=tmp_path / "test.sqlite",
                     frontend_dist=frontend_dist,
                     demo=demo,
+                    local_tz=local_tz,
                 )
                 run = ExitStack()
                 client = run.enter_context(TestClient(app))
