@@ -73,6 +73,7 @@ class StationSnapshot:
     full_in_min: float | None  # time to full
     runtime_is_estimate: bool  # the time shown is the dashboard's estimate, not the Station's
     status: Status
+    temp_c: float | None  # cloud-only on p11uve
     ports: tuple[Port, ...]
 
 
@@ -118,6 +119,7 @@ def derive(
         full_in_min=full_in_min,
         runtime_is_estimate=estimated,
         status=_status(state.connection, on_battery, battery, charge_w, low_battery_pct),
+        temp_c=_number(r.get(tags.TEMPERATURE)) if model.has_reading(tags.TEMPERATURE) else None,
         ports=tuple(_port(spec, r) for spec in model.ports),
     )
 
@@ -199,6 +201,7 @@ def to_json(snapshot: StationSnapshot) -> dict[str, Any]:
         "fullInMin": snapshot.full_in_min,
         "runtimeIsEstimate": snapshot.runtime_is_estimate,
         "status": snapshot.status,
+        "tempC": snapshot.temp_c,
         "ports": [_port_json(p) for p in snapshot.ports],
     }
 

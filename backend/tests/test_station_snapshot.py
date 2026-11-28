@@ -170,3 +170,10 @@ def test_status_follows_the_situation(start_app, situation, status):
     app = start_app(**situation)
 
     assert snapshot(app)["status"] == status
+
+
+def test_temperature_is_unknown_until_the_cloud_reports_it(start_app):
+    # p11uve reports temperature only to the cloud, never over the LAN
+    app = start_app()
+
+    assert snapshot(app)["tempC"] is None
