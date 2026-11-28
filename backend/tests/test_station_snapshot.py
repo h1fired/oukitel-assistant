@@ -21,3 +21,40 @@ def test_an_unknown_station_is_not_found(start_app):
     app = start_app()
 
     assert app.client.get("/api/stations/nope").status_code == 404
+
+
+def snapshot(app) -> dict:
+    return app.client.get("/api/stations/demo").json()
+
+
+def ports_of(snap: dict) -> dict[str, dict]:
+    return {p["id"]: p for p in snap["ports"]}
+
+
+def test_every_port_of_the_model_reports_its_power(start_app):
+    app = start_app(loads={"ac": 96, "usb1": 7, "typec1": 18, "dc": 12})
+
+    snap = snapshot(app)
+
+    assert [p["id"] for p in snap["ports"]] == ["ac", "usb1", "usb2", "typec1", "typec2", "dc"]
+    ports = ports_of(snap)
+    assert ports["ac"] == {"id": "ac", "label": "AC", "kind": "ac", "watts": 96, "volts": 230, "on": True, "switchable": True}
+    assert ports["usb1"] == {"id": "usb1", "label": "USB-A 1", "kind": "usb", "watts": 7, "on": True, "switchable": False}
+    assert ports["usb2"]["watts"] == 0
+    assert ports["typec1"] == {"id": "typec1", "label": "Type-C 1", "kind": "typec", "watts": 18, "on": True, "switchable": False}
+    assert ports["dc"]["label"] == "Car DC"
+    assert ports["dc"]["kind"] == "dc"
+    assert ports["dc"]["switchable"] is True
+    assert ports["dc"]["volts"] > 0
+    assert snap["outputW"] == 96 + 7 + 18 + 12
+
+
+def test_a_port_switched_off_draws_nothing(start_app):
+    app = start_app(loads={"ac": 96, "dc": 12}, ports_on={"ac": False})
+
+    ports = ports_of(snapshot(app))
+
+    assert ports["ac"]["on"] is False
+    assert ports["ac"]["watts"] == 0
+    assert "volts" not in ports["ac"]
+    assert ports["dc"]["on"] is True

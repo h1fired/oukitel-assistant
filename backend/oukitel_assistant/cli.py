@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"No built frontend in {dist}; the API runs without the UI.", file=sys.stderr)
 
     clock = SystemClock()
-    station = SimulatedStation(clock, battery=62, input_w=420, output_w=180, load_jitter_w=40)
+    station = SimulatedStation(clock, battery=62, ac_input_w=420, loads={"ac": 150, "usb1": 10, "typec1": 20}, load_jitter_w=40)
     app = create_app(
         gateway=station,
         clock=clock,

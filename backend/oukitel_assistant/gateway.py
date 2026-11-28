@@ -28,6 +28,7 @@ class StationRef:
     model: str
     host: str
     key: str
+    product_key: str = "p11uve"  # identifies the Model (see models.py)
 
 
 class StationLink(Protocol):

@@ -1,9 +1,21 @@
-"""Thing-model tags of the ``p11uve`` Model (P1000E/P1500E Plus) used so far.
+"""Thing-model tags the dashboard reads, shared by the WonderFree Models.
 
-Tag numbers come from the vendored thing model (``oukitel_protocol/tsl/p11uve.json``).
-The Model catalog will take over this knowledge when it arrives.
+Tag numbers and struct sub-tags come from the vendored thing models
+(``oukitel_protocol/tsl/*.json``). Whether a Model actually has a tag is the Model catalog's
+business (``models.py``); this module only names the numbers.
 """
 
 BATTERY = 1  # battery_percentage, %
-TOTAL_INPUT_POWER = 4  # total_input_power, W
+REMAINING_TIME = 2  # remain_time, min (p11uve firmware pins it to 5940 = unknown)
+TOTAL_INPUT_POWER = 4  # total_input_power, W (charging + passthrough)
 TOTAL_OUTPUT_POWER = 5  # total_output_power, W
+AC_DATA = 6  # struct: 2 = AC1 W, 3 = AC1 V
+USB_DATA = 7  # struct: 2 = USB-A1 W, 3 = USB-A2 W
+TYPEC_DATA = 8  # struct: 2 = Type-C1 W, 5 = Type-C2 W (6, 7 = Type-C3/4 on other Models)
+DC_DATA = 9  # struct: 2 = car W, 3 = car V, 4 = car A
+AC_CHARGING_INPUT = 11  # ac_input, W (charging share only)
+DC_INPUT = 12  # dc_input, W
+TEMPERATURE = 14  # temp, degC (cloud-only)
+AC_SWITCH = 43  # bool
+USB_SWITCH = 44  # bool (not on p11uve)
+DC_SWITCH = 46  # bool

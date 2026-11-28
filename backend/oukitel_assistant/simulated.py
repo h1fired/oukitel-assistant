@@ -1,7 +1,9 @@
 """Simulated Station: an in-memory Station gateway for demo mode and tests.
 
+It simulates a P1000E Plus (``p11uve``): it reports the same thing-model tags a real one does
+over the LAN, including its firmware quirks (remaining time pinned to 5940, no temperature).
 It produces believable Telemetry on the injected Clock and is scriptable: tests (or the demo
-wiring) change its situation with ``update`` and push an immediate Reading with
+wiring) change its situation with ``update`` and make it report right away with
 ``push_reading``. All methods must be called on the event loop the app runs on.
 """
 
@@ -9,13 +11,19 @@ from __future__ import annotations
 
 import asyncio
 import random
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 
 from . import tags
 from .clock import Clock
 from .gateway import Readings, StationRef
 
 _DROPPED = object()
+
+PORT_IDS = ("ac", "usb1", "usb2", "typec1", "typec2", "dc")
+SWITCHABLE = ("ac", "dc")
+AC_VOLTS = 230
+CAR_VOLTS = 12
+UNKNOWN_REMAINING_MIN = 5940  # what p11uve firmware reports instead of a real remaining time
 
 
 class SimulatedStation:
@@ -24,8 +32,11 @@ class SimulatedStation:
         clock: Clock,
         *,
         battery: float = 62,
-        input_w: float = 0,
-        output_w: float = 0,
+        ac_input_w: float = 0,
+        dc_input_w: float = 0,
+        loads: Mapping[str, float] | None = None,
+        ports_on: Mapping[str, bool] | None = None,
+        reported_remaining_min: int = UNKNOWN_REMAINING_MIN,
         capacity_wh: float = 1024,
         telemetry_interval_s: float = 2.0,
         load_jitter_w: float = 0,
@@ -33,18 +44,22 @@ class SimulatedStation:
         ref: StationRef | None = None,
     ) -> None:
         self.ref = ref or StationRef(
-            id="demo", name="Demo Station", model="P1000E Plus", host="simulated", key=""
+            id="demo", name="Demo Station", model="P1000E Plus", host="simulated", key="", product_key="p11uve"
         )
         self._clock = clock
         self._battery = float(battery)
-        self._input_w = float(input_w)
-        self._output_w = float(output_w)
-        self._base_output_w = float(output_w)
+        self._ac_input_w = float(ac_input_w)
+        self._dc_input_w = float(dc_input_w)
+        self._base_loads = {p: 0.0 for p in PORT_IDS}
+        self._loads = dict(self._base_loads)
+        self._on = {p: True for p in SWITCHABLE}
+        self._reported_remaining_min = reported_remaining_min
         self._capacity_wh = capacity_wh
         self._interval = telemetry_interval_s
         self._jitter = load_jitter_w
         self._rng = random.Random(seed)
         self._links: set[_SimulatedLink] = set()
+        self.update(loads=loads or {}, ports_on=ports_on or {})
 
     # ---- Station gateway -------------------------------------------------
     async def open_link(self, station: StationRef) -> _SimulatedLink:
@@ -59,50 +74,87 @@ class SimulatedStation:
         self,
         *,
         battery: float | None = None,
-        input_w: float | None = None,
-        output_w: float | None = None,
+        ac_input_w: float | None = None,
+        dc_input_w: float | None = None,
+        loads: Mapping[str, float] | None = None,
+        ports_on: Mapping[str, bool] | None = None,
+        reported_remaining_min: int | None = None,
     ) -> None:
-        """Change the situation; it shows up with the next periodic Telemetry."""
+        """Change the situation; it shows up with the next periodic Telemetry.
+
+        ``ac_input_w`` / ``dc_input_w`` are what the grid / solar can deliver; ``loads`` is what
+        is plugged into each Port (W). Anything not named keeps its current value.
+        """
         if battery is not None:
             self._battery = float(battery)
-        if input_w is not None:
-            self._input_w = float(input_w)
-        if output_w is not None:
-            self._output_w = self._base_output_w = float(output_w)
+        if ac_input_w is not None:
+            self._ac_input_w = float(ac_input_w)
+        if dc_input_w is not None:
+            self._dc_input_w = float(dc_input_w)
+        for port, watts in (loads or {}).items():
+            if port not in PORT_IDS:
+                raise ValueError(f"unknown Port {port!r}")
+            self._base_loads[port] = float(watts)
+        for port, on in (ports_on or {}).items():
+            if port not in SWITCHABLE:
+                raise ValueError(f"Port {port!r} cannot be switched")
+            self._on[port] = bool(on)
+        if reported_remaining_min is not None:
+            self._reported_remaining_min = reported_remaining_min
+        self._loads = dict(self._base_loads)
 
-    def push_reading(
-        self,
-        *,
-        battery: float | None = None,
-        input_w: float | None = None,
-        output_w: float | None = None,
-    ) -> None:
-        """Change the situation and push just those Readings right now."""
-        self.update(battery=battery, input_w=input_w, output_w=output_w)
-        readings: Readings = {}
-        if battery is not None:
-            readings[tags.BATTERY] = round(self._battery)
-        if input_w is not None:
-            readings[tags.TOTAL_INPUT_POWER] = round(self._input_w)
-        if output_w is not None:
-            readings[tags.TOTAL_OUTPUT_POWER] = round(self._output_w)
+    def push_reading(self, **situation: object) -> None:
+        """Change the situation (see ``update``) and report it right now."""
+        self.update(**situation)  # type: ignore[arg-type]
         for link in list(self._links):
-            link.deliver(readings)
+            link.deliver(self._telemetry())
 
     # ---- internals -------------------------------------------------------
+    def _port_w(self, port: str) -> float:
+        return self._loads[port] if self._on.get(port, True) else 0.0
+
+    def _flows(self) -> tuple[float, float, float]:
+        """(AC input, DC input, output) in W. A full battery takes only what the loads draw."""
+        output = sum(self._port_w(p) for p in PORT_IDS)
+        ac, dc = self._ac_input_w, self._dc_input_w
+        if self._battery >= 100:
+            surplus = ac + dc - output
+            if surplus > 0:
+                cut_ac = min(ac, surplus)
+                ac -= cut_ac
+                dc -= min(dc, surplus - cut_ac)
+        return ac, dc, output
+
     def _telemetry(self) -> Readings:
+        ac_in, dc_in, output = self._flows()
+        ac_on, dc_on = self._on["ac"], self._on["dc"]
+
+        def w(port: str) -> int:
+            return round(self._port_w(port))
+
         return {
             tags.BATTERY: round(self._battery),
-            tags.TOTAL_INPUT_POWER: round(self._input_w),
-            tags.TOTAL_OUTPUT_POWER: round(self._output_w),
+            tags.REMAINING_TIME: self._reported_remaining_min,
+            tags.TOTAL_INPUT_POWER: round(ac_in + dc_in),
+            tags.TOTAL_OUTPUT_POWER: round(output),
+            tags.AC_DATA: {2: w("ac"), 3: AC_VOLTS if ac_on else 0},
+            tags.USB_DATA: {2: w("usb1"), 3: w("usb2")},
+            tags.TYPEC_DATA: {2: w("typec1"), 5: w("typec2")},
+            tags.DC_DATA: {2: w("dc"), 3: CAR_VOLTS if dc_on else 0, 4: round(w("dc") / CAR_VOLTS)},
+            # ac_input is the AC charging share only; passthrough to the loads is not in it
+            tags.AC_CHARGING_INPUT: round(min(ac_in, max(0.0, ac_in + dc_in - output))),
+            tags.DC_INPUT: round(dc_in),
+            tags.AC_SWITCH: ac_on,
+            tags.DC_SWITCH: dc_on,
         }
 
     def _step(self, dt: float) -> None:
-        """Advance the physics by dt seconds: the battery integrates net Power."""
-        if self._jitter:
+        """Advance the physics by dt seconds: the AC load wobbles, the battery integrates net Power."""
+        if self._jitter and self._base_loads["ac"] > 0:
             wobble = self._rng.uniform(-self._jitter, self._jitter)
-            self._output_w = max(0.0, self._base_output_w + wobble)
-        net_w = self._input_w - self._output_w
+            self._loads["ac"] = max(0.0, self._base_loads["ac"] + wobble)
+        ac_in, dc_in, output = self._flows()
+        net_w = ac_in + dc_in - output
         self._battery += net_w * dt / 3600 / self._capacity_wh * 100
         self._battery = min(100.0, max(0.0, self._battery))
 

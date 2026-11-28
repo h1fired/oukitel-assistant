@@ -1,18 +1,51 @@
-"""Station snapshot: the current view of one Station, folded from its Readings (pure).
+"""Station snapshot: the view of one Station the UI needs, derived from its Readings (pure).
 
-The JSON form (``to_json``) is the contract with the frontend (``frontend/src/station/types.ts``).
-Derivations (Ports, on-battery, runtime, status, ...) and the Model catalog join here later.
+The supervisor folds incoming Readings into a ``StationState`` (the raw tag values plus link
+freshness); ``derive`` turns that, the Model and the Station's preferences into the
+``StationSnapshot``. The JSON form (``to_json``) is the contract with the frontend
+(``frontend/src/station/types.ts``).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from . import tags
 from .gateway import Readings, StationRef
+from .models import Model, PortKind, PortSpec
 
 Connection = Literal["online", "stale", "offline"]
+
+
+@dataclass(frozen=True)
+class StationState:
+    """What the supervisor knows: the latest value of every tag and how fresh it is."""
+
+    readings: Mapping[int, object] = field(default_factory=dict)
+    connection: Connection = "offline"
+    last_update: float = 0.0  # seconds since epoch of the last Telemetry; 0 = never
+
+
+def fold(state: StationState, readings: Readings, now: float) -> StationState:
+    """Apply a batch of Readings that arrived at ``now``. Struct tags are replaced whole."""
+    return StationState(readings={**state.readings, **readings}, connection="online", last_update=now)
+
+
+def went_offline(state: StationState) -> StationState:
+    return replace(state, connection="offline")
+
+
+@dataclass(frozen=True)
+class Port:
+    id: str
+    label: str
+    kind: PortKind
+    watts: float
+    volts: float | None
+    on: bool
+    switchable: bool
 
 
 @dataclass(frozen=True)
@@ -20,31 +53,44 @@ class StationSnapshot:
     id: str
     name: str
     model: str
-    connection: Connection = "offline"
-    last_update: float = 0.0  # seconds since epoch of the last Telemetry; 0 = never
-    battery: float = 0
-    input_w: float = 0
-    output_w: float = 0
-
-    @classmethod
-    def initial(cls, station: StationRef) -> StationSnapshot:
-        return cls(id=station.id, name=station.name, model=station.model)
+    connection: Connection
+    last_update: float
+    battery: float
+    input_w: float
+    output_w: float
+    ports: tuple[Port, ...]
 
 
-def fold(snapshot: StationSnapshot, readings: Readings, now: float) -> StationSnapshot:
-    """Apply a batch of Readings that arrived at ``now``."""
-    changes: dict[str, Any] = {"connection": "online", "last_update": now}
-    if (v := _number(readings.get(tags.BATTERY))) is not None:
-        changes["battery"] = v
-    if (v := _number(readings.get(tags.TOTAL_INPUT_POWER))) is not None:
-        changes["input_w"] = v
-    if (v := _number(readings.get(tags.TOTAL_OUTPUT_POWER))) is not None:
-        changes["output_w"] = v
-    return replace(snapshot, **changes)
+def derive(station: StationRef, model: Model, state: StationState) -> StationSnapshot:
+    r = state.readings
+    return StationSnapshot(
+        id=station.id,
+        name=station.name,
+        model=station.model or model.name,
+        connection=state.connection,
+        last_update=state.last_update,
+        battery=_number(r.get(tags.BATTERY)) or 0,
+        input_w=_number(r.get(tags.TOTAL_INPUT_POWER)) or 0,
+        output_w=_number(r.get(tags.TOTAL_OUTPUT_POWER)) or 0,
+        ports=tuple(_port(spec, r) for spec in model.ports),
+    )
 
 
-def went_offline(snapshot: StationSnapshot) -> StationSnapshot:
-    return replace(snapshot, connection="offline")
+def _port(spec: PortSpec, r: Mapping[int, object]) -> Port:
+    struct = r.get(spec.tag)
+    values = struct if isinstance(struct, dict) else {}
+    on = r.get(spec.switch_tag) is not False if spec.switch_tag is not None else True
+    watts = (_number(values.get(spec.power_subtag)) or 0) if on else 0
+    volts = _number(values.get(spec.volts_subtag)) if spec.volts_subtag is not None and on else None
+    return Port(
+        id=spec.id,
+        label=spec.label,
+        kind=spec.kind,
+        watts=watts,
+        volts=volts or None,  # 0 V means nothing is measured
+        on=on,
+        switchable=spec.switchable,
+    )
 
 
 def to_json(snapshot: StationSnapshot) -> dict[str, Any]:
@@ -57,7 +103,16 @@ def to_json(snapshot: StationSnapshot) -> dict[str, Any]:
         "battery": snapshot.battery,
         "inputW": snapshot.input_w,
         "outputW": snapshot.output_w,
+        "ports": [_port_json(p) for p in snapshot.ports],
     }
+
+
+def _port_json(port: Port) -> dict[str, Any]:
+    out: dict[str, Any] = {"id": port.id, "label": port.label, "kind": port.kind, "watts": port.watts}
+    if port.volts is not None:
+        out["volts"] = port.volts
+    out.update(on=port.on, switchable=port.switchable)
+    return out
 
 
 def _number(value: object) -> float | None:
