@@ -1,5 +1,6 @@
-// How Controls read on screen: labels, the Guarded Control rule, confirmation and feedback text.
-// The server enforces the guard too (409 without `confirmed`); the UI asks first so it never has to.
+// How Controls read on screen: labels, confirmation and feedback text. The Guarded Control rule is
+// the server's: the snapshot says which changes need confirmation, and the server refuses them
+// without `confirmed` (409). The UI asks first so it never has to.
 import { ApiError } from "../api";
 import { copy } from "../copy";
 import { fmtW } from "../format";
@@ -39,9 +40,10 @@ export function valueLabel(id: string, value: ControlValue): string {
   return unit === "%" ? `${value}%` : `${value} ${unit}`;
 }
 
-/** The Guarded Control rule, as the snapshot states it. */
+/** Whether changing to `value` needs confirmation, as the snapshot states it. */
 export function needsConfirmation(control: Control, value: ControlValue): boolean {
-  return control.guarded === true || (control.guarded === "off-only" && value === false);
+  const { guarded } = control;
+  return guarded === true || (Array.isArray(guarded) && guarded.includes(value));
 }
 
 /** What the confirmation modal says: what loses power and how much it draws, or what may be harmed. */

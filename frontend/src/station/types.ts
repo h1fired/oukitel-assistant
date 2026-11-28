@@ -35,8 +35,9 @@ export interface Port {
   control?: string;
 }
 
-/** When a change needs confirmation: always, never, or only when turning something off. */
-export type Guard = boolean | "off-only";
+/** Which changes need confirmation, from the server's Guarded Control rule: every change (true),
+ * none (false), or only changing to one of the listed values (e.g. `[false]`: turning it off). */
+export type Guard = boolean | (boolean | number | string)[];
 
 /**
  * A Control the Station's Model has. Port switches take booleans; a Control with `options`
