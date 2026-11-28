@@ -289,7 +289,14 @@ def _port_json(port: Port) -> dict[str, Any]:
     return out
 
 
-_GUARDED_JSON = {"never": False, "always": True, "off": "off-only"}
+def _guarded_json(spec: ControlSpec) -> bool | list[object]:
+    """Which changes need confirmation, from the Guarded Control rule: every change (True),
+    none (False), or only changing to one of the listed values."""
+    values = spec.values()
+    guarded = [v for v in values if (raw := spec.raw(v)) is not None and spec.needs_confirmation(raw)]
+    if len(guarded) == len(values):
+        return True
+    return guarded or False
 
 
 def _control_json(control: Control) -> dict[str, Any]:
@@ -299,7 +306,7 @@ def _control_json(control: Control) -> dict[str, Any]:
         out["options"] = [value for value, _ in spec.choices]
     if spec.kind == "range":
         out.update(min=spec.min, max=spec.max, step=spec.step)
-    out["guarded"] = _GUARDED_JSON[spec.guard]
+    out["guarded"] = _guarded_json(spec)
     return out
 
 

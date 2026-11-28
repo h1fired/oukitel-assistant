@@ -65,6 +65,20 @@ class ControlSpec:
     ports: tuple[str, ...] = ()  # "switch": the Ports it powers
     unit: str = ""  # of the UI value, e.g. "Hz"
 
+    def needs_confirmation(self, raw: int | bool) -> bool:
+        """The Guarded Control rule: whether changing to the thing-model value ``raw`` needs
+        explicit confirmation. The only place it is written; the snapshot passes it on."""
+        return self.guard == "always" or (self.guard == "off" and raw is False)
+
+    def values(self) -> tuple[object, ...]:
+        """Every UI value the Control takes."""
+        if self.kind == "switch":
+            return (True, False)
+        if self.kind == "choice":
+            return tuple(v for v, _ in self.choices)
+        assert self.min is not None and self.max is not None and self.step is not None
+        return tuple(range(self.min, self.max + 1, self.step))
+
     def raw(self, value: object) -> int | bool | None:
         """The thing-model value for a UI value; None when the Control does not take it."""
         if self.kind == "switch":

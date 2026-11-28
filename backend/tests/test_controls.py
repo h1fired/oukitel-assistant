@@ -10,8 +10,8 @@ def test_the_snapshot_offers_only_the_controls_the_model_has(start_app):
 
     # p11uve has no USB switch: its USB-A and Type-C Ports are always on
     assert set(controls) == {"acPort", "dcPort", "acChargeLimit", "outputFrequency", "outputVoltage", "led"}
-    assert controls["acPort"] == {"value": True, "guarded": "off-only"}
-    assert controls["dcPort"] == {"value": False, "guarded": "off-only"}
+    assert controls["acPort"] == {"value": True, "guarded": [False]}  # only turning it off
+    assert controls["dcPort"] == {"value": False, "guarded": [False]}
     assert controls["outputFrequency"] == {"value": 50, "options": [50, 60], "guarded": True}
     assert controls["outputVoltage"]["options"] == [100, 110, 120, 220, 230, 240]
     assert controls["outputVoltage"]["guarded"] is True
