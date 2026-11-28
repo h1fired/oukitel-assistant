@@ -9,6 +9,7 @@ Station over the LAN, which arrives with the onboarding and LAN gateway tickets.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -68,7 +69,7 @@ def build_frontend_if_stale(frontend: Path) -> None:
     modules = frontend / "node_modules"
     if not modules.is_dir() or (lock.is_file() and _mtime(lock) > _mtime(modules)):
         subprocess.run([npm, "ci"], cwd=frontend, check=True)
-        modules.touch()
+        os.utime(modules)  # remember that node_modules now matches the lock file
     built = frontend / "dist" / "index.html"
     newest_input = max(_newest(frontend / name) for name in FRONTEND_INPUTS)
     if not built.is_file() or newest_input > _mtime(built):
