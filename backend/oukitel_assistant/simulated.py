@@ -87,6 +87,7 @@ class SimulatedStation:
         host: str = "192.168.1.50",
         key: str = "c2ltdWxhdGVkLWtleQ==",
         cloud_password: str | None = None,
+        cloud_email: str | None = None,
         other_cloud_stations: tuple[CloudStation, ...] = (),
         discoverable: bool = True,
         temp_c: float = 27,
@@ -98,6 +99,7 @@ class SimulatedStation:
         self.cloud_station = CloudStation(id=station_id, name=name, product_key=product_key, key=key, mac=mac)
         self.host = host
         self.cloud_password = cloud_password
+        self.cloud_email = cloud_email  # set: another email is another account, without this Station
         self.other_cloud_stations = other_cloud_stations
         self.discoverable = discoverable
         self.reachable = True
@@ -135,6 +137,8 @@ class SimulatedStation:
     async def login(self, region: str, email: str, password: str) -> list[CloudStation]:
         if self.cloud_password is not None and password != self.cloud_password:
             raise CloudAuthError("wrong email or password")
+        if self.cloud_email is not None and email != self.cloud_email:
+            return []
         self._login_expired = False
         return [self.cloud_station, *self.other_cloud_stations]
 

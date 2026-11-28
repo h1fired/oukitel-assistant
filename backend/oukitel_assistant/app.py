@@ -157,9 +157,14 @@ def create_app(
 
     @app.put("/api/settings/cloud-account")
     async def update_cloud_account(body: CloudLogin) -> dict[str, Any]:
-        """Check new Cloud Account credentials by logging in, then store and use them."""
+        """Check new Cloud Account credentials by logging in, then store and use them: the
+        Stations retry with them at once and fetch their cloud-only Readings again. Refused with
+        401 wrong-credentials, 422 unknown-region, 502 cloud-unavailable, or 409
+        station-not-on-account (the account does not hold a registered Station)."""
         onboarding: Onboarding = app.state.onboarding
-        await onboarding_step(onboarding.cloud_login(body.region, body.email, body.password))
+        await onboarding_step(
+            onboarding.change_cloud_account(body.region, body.email, body.password, settings().stations())
+        )
         for sup in supervisors.values():
             sup.credentials_changed()
         return {"cloudAccount": {"region": body.region, "email": body.email}}

@@ -257,3 +257,67 @@ def test_settings_for_an_unknown_station_are_refused(start_app):
 
     assert res.status_code == 404
     assert res.json()["detail"]["code"] == "unknown-station"
+
+
+# ---- Cloud Account ----------------------------------------------------------------
+
+
+def put_cloud_account(app, **overrides):
+    return app.client.put("/api/settings/cloud-account", json={**CREDENTIALS, **overrides})
+
+
+def test_updated_cloud_account_shows_in_the_settings_and_survives_a_restart(start_app):
+    app = start_app()
+
+    res = put_cloud_account(app, region="US", email="new@example.com", password="new password")
+    assert res.status_code == 200
+    assert res.json()["cloudAccount"] == {"region": "US", "email": "new@example.com"}
+
+    app.restart()
+    assert app.client.get("/api/settings").json()["cloudAccount"] == {"region": "US", "email": "new@example.com"}
+
+
+def test_new_credentials_fetch_the_cloud_only_readings_right_away(start_app):
+    app = start_app(temp_c=27)
+    app.station.cloud_password = "changed in the WonderFree app"  # the stored one stopped working
+    app.station.temp_c = 33
+    app.advance(300)
+    assert app.snapshot()["tempC"] == 27  # still the last value fetched with the old password
+
+    assert put_cloud_account(app, password="changed in the WonderFree app").status_code == 200
+
+    assert app.snapshot()["tempC"] == 33
+
+
+def test_wrong_credentials_are_refused_and_the_stored_ones_kept(start_app):
+    app = start_app()
+    app.station.cloud_password = "correct horse"
+
+    res = put_cloud_account(app, email="new@example.com", password="wrong")
+
+    assert res.status_code == 401
+    assert res.json()["detail"]["code"] == "wrong-credentials"
+    assert app.client.get("/api/settings").json()["cloudAccount"]["email"] == "owner@example.com"
+
+
+def test_an_account_without_the_station_is_refused_and_the_stored_one_kept(start_app):
+    app = start_app()
+    app.station.cloud_email = "owner@example.com"  # a different account does not hold the Station
+
+    res = put_cloud_account(app, email="neighbour@example.com")
+
+    assert res.status_code == 409
+    assert res.json()["detail"]["code"] == "station-not-on-account"
+    assert app.client.get("/api/settings").json()["cloudAccount"]["email"] == "owner@example.com"
+
+
+@pytest.mark.parametrize(
+    "change", [{"email": ""}, {"password": ""}, {"region": "MARS"}]
+)
+def test_incomplete_cloud_credentials_are_refused(start_app, change):
+    app = start_app()
+
+    res = put_cloud_account(app, **change)
+
+    assert res.status_code == 422
+    assert app.client.get("/api/settings").json()["cloudAccount"]["email"] == "owner@example.com"
