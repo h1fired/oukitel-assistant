@@ -17,3 +17,6 @@ export function fmtAgo(ms: number, now = Date.now()): string {
   if (m < 60) return `${m} min ago`;
   return `${Math.round(m / 60)}h ago`;
 }
+
+/** "1.24 kWh"; "–" when unknown. */
+export const fmtKWh = (kwh: number | null | undefined) => (kwh == null ? "–" : `${kwh.toFixed(2)} kWh`);

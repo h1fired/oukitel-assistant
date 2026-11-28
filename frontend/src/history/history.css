@@ -1,0 +1,39 @@
+/* History card: 24 h chart (uPlot) and 7-day Energy bars. */
+
+.history .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.history .segmented { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 2px; }
+.history .segmented button {
+  border: 0; background: transparent; padding: 5px 11px; border-radius: 8px; cursor: pointer; color: var(--muted); font-size: 13px;
+}
+.history .segmented button.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
+.history .segmented button:focus-visible { outline: 2px solid var(--out); outline-offset: 1px; }
+
+.history-empty { color: var(--muted); font-size: 14px; margin: 0; min-height: 120px; display: grid; place-items: center; text-align: center; }
+
+.history-chart { display: grid; gap: 0; min-width: 0; }
+.chart { width: 100%; min-width: 0; }
+.chart-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; font-size: 13px; color: var(--muted); min-height: 20px; margin-bottom: 4px; }
+.chart-readout strong { color: var(--text); }
+.readout-time { color: var(--text); font-weight: 600; min-width: 3em; }
+.swatch.bat { background: var(--bat); }
+
+.week { display: grid; gap: 10px; }
+.week-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; font-size: 13px; color: var(--muted); min-height: 20px; }
+.week-readout strong { color: var(--text); }
+.week-day { color: var(--text); font-weight: 600; }
+.week-muted { font-style: italic; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; }
+.swatch.in, .bar.in { background: var(--in); }
+.swatch.out, .bar.out { background: var(--out); }
+
+.week-cols { display: flex; gap: 6px; height: 200px; }
+.week-col {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 6px 2px 4px; border-radius: 10px; cursor: default; outline: none;
+}
+.week-col.picked { background: var(--surface-2); }
+.week-col:focus-visible { box-shadow: 0 0 0 2px var(--out); }
+.week-bars { flex: 1; width: 100%; display: flex; gap: 2px; align-items: flex-end; justify-content: center; }
+.week-bars .bar { width: 38%; max-width: 18px; border-radius: 4px 4px 0 0; }
+.week-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.week-col.picked .week-label { color: var(--text); }

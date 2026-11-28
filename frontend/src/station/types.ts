@@ -61,3 +61,36 @@ export interface DemoState {
   situation: string | null;
   situations: string[];
 }
+
+/**
+ * `GET /api/stations/{id}/history?range=24h`: aligned series, one entry per sample.
+ * Times are seconds since epoch (sample start); `null` marks a gap where the Station was not online.
+ */
+export interface History {
+  /** Seconds per sample: 10 (raw samples) or 60 (1-minute means). */
+  step: number;
+  from: number;
+  to: number;
+  t: number[];
+  /** W */
+  input: (number | null)[];
+  /** W */
+  output: (number | null)[];
+  /** % */
+  battery: (number | null)[];
+}
+
+/** Energy of one local calendar day; `null` when nothing was recorded that day. */
+export interface EnergyDay {
+  /** YYYY-MM-DD, local */
+  day: string;
+  inKWh: number | null;
+  outKWh: number | null;
+  /** kWh per Port id. */
+  ports: Record<string, number>;
+}
+
+/** `GET /api/stations/{id}/energy?days=7`: oldest first, ending today. */
+export interface EnergyDays {
+  days: EnergyDay[];
+}
