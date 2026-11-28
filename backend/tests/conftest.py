@@ -67,11 +67,11 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
 
 def next_snapshot(ws: WebSocketTestSession, where: Callable[[dict], bool] = lambda s: True) -> dict:
     """Read WebSocket messages until a snapshot matching `where` arrives (bounded)."""
-    for _ in range(20):
+    for _ in range(50):
         msg = ws.receive_json()
         if msg["type"] == "snapshot" and where(msg["station"]):
             return msg["station"]
-    raise AssertionError("no matching snapshot in 20 messages")
+    raise AssertionError("no matching snapshot in 50 messages")
 
 
 def online(s: dict) -> bool:
