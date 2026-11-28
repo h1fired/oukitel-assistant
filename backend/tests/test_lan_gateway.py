@@ -7,12 +7,22 @@ and cloud client, not the protocol internals (the vendored upstream tests cover 
 
 from __future__ import annotations
 
-import pytest
-from fake_lan import AUTH_KEY, MAC, PRODUCT_KEY, FakeHome
+import socket
 
-from oukitel_assistant.gateway import CloudAuthError, CloudStation, CloudUnavailableError, StationRef
+import anyio
+import pytest
+from fake_lan import AUTH_KEY, MAC, PRODUCT_KEY, TELEMETRY, FakeHome
+
+from oukitel_assistant.gateway import (
+    CloudAuthError,
+    CloudStation,
+    CloudUnavailableError,
+    StationKeyRejectedError,
+    StationRef,
+    StationUnreachableError,
+)
 from oukitel_assistant.lan_gateway import LanGateway
-from oukitel_assistant.tags import OUTPUT_VOLTAGE, TEMPERATURE
+from oukitel_assistant.tags import AC_SWITCH, DC_SWITCH, LED_MODE, OUTPUT_VOLTAGE, TEMPERATURE
 
 pytestmark = pytest.mark.anyio
 
@@ -41,6 +51,12 @@ def station_ref(home: FakeHome, **overrides) -> StationRef:
         product_key=PRODUCT_KEY, mac=MAC,
     )
     return StationRef(**{**fields, **overrides})
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
 
 
 async def test_login_lists_the_stations_with_the_key_they_accept(home):
@@ -106,3 +122,91 @@ async def test_discover_returns_none_when_no_station_with_that_mac_answers(home)
     assert await gateway.discover("0123456789ab") is None
     home.discoverable = False
     assert await gateway.discover(MAC) is None
+
+
+async def next_readings(link, timeout: float = 5.0) -> dict:
+    with anyio.fail_after(timeout):
+        return await anext(aiter(link.readings()))
+
+
+async def test_a_link_streams_the_stations_telemetry(home):
+    link = await gateway_for(home).open_link(station_ref(home))
+    try:
+        # the Station's answer to the first read (the captured reference reply)
+        assert await next_readings(link) == TELEMETRY
+
+        home.push({1: 96, 5: 160, 6: {2: 150, 3: 230}, 8: {2: 0, 5: 10}})
+        assert await next_readings(link) == {1: 96, 5: 160, 6: {2: 150, 3: 230}, 8: {2: 0, 5: 10}}
+    finally:
+        await link.close()
+
+
+async def test_a_station_that_refuses_the_key_is_a_rejected_key(home):
+    with pytest.raises(StationKeyRejectedError):
+        await gateway_for(home).open_link(station_ref(home, key="b3RoZXIta2V5LTAxMjM0NQ=="))
+
+
+async def test_nothing_listening_at_the_host_is_an_unreachable_station(home):
+    with pytest.raises(StationUnreachableError) as caught:
+        await gateway_for(home, control_port=free_port()).open_link(station_ref(home))
+    assert not isinstance(caught.value, StationKeyRejectedError)
+
+
+async def test_writes_are_sent_as_the_tags_type_and_not_echoed_by_the_link(home):
+    home.applies_writes = False  # acknowledged but not applied, like a Station without internet
+    link = await gateway_for(home).open_link(station_ref(home))
+    try:
+        await next_readings(link)
+
+        await link.write(AC_SWITCH, False)
+        await link.write(LED_MODE, 3)
+
+        writes = await anyio.to_thread.run_sync(home.wait_for_writes, 2)
+        assert writes == [{AC_SWITCH: False}, {LED_MODE: 3}]
+        assert [type(v) for w in writes for v in w.values()] == [bool, int]  # TTLV bool vs number
+        with pytest.raises(TimeoutError):  # nothing reports the value but the Station
+            await next_readings(link, timeout=0.5)
+    finally:
+        await link.close()
+
+
+async def test_an_applied_write_shows_up_in_the_telemetry(home):
+    link = await gateway_for(home).open_link(station_ref(home))
+    try:
+        await next_readings(link)
+
+        await link.write(DC_SWITCH, True)
+
+        assert await next_readings(link) == {DC_SWITCH: True}
+    finally:
+        await link.close()
+
+
+async def test_the_readings_end_when_the_station_drops_the_link(home):
+    link = await gateway_for(home).open_link(station_ref(home))
+    try:
+        await next_readings(link)
+
+        home.drop_links()
+
+        with anyio.fail_after(5):
+            assert [r async for r in link.readings()] == []
+        with pytest.raises(StationUnreachableError):
+            await link.write(AC_SWITCH, True)
+    finally:
+        await link.close()
+
+
+async def test_closing_a_link_ends_its_readings_and_hangs_up(home):
+    link = await gateway_for(home).open_link(station_ref(home))
+    await next_readings(link)
+
+    await link.close()
+
+    with anyio.fail_after(5):
+        assert [r async for r in link.readings()] == []
+    with pytest.raises(StationUnreachableError):
+        await link.write(AC_SWITCH, True)
+    with anyio.fail_after(5):
+        while home.sessions:
+            await anyio.sleep(0.01)

@@ -115,6 +115,33 @@ class LanGateway:
         finally:
             transport.close()
 
+    # ---- link ------------------------------------------------------------
+    async def open_link(self, station: StationRef) -> LanLink:
+        """Handshake with the Station, start listening, then subscribe and read everything."""
+        manifest = resolve_manifest(station.product_key) if station.product_key else None
+        read_tags = manifest.read_tag_ids() if manifest is not None else None
+        where = f"{station.host}:{self._control_port}"
+        _LOGGER.info("Connecting to station %s at %s", station.id, where)
+        started = time.monotonic()
+        link = LanLink(station.id, where)
+        try:
+            conn = OukitelConnection(
+                station.host, station.key, on_report=link.deliver, port=self._control_port, read_tags=read_tags
+            )
+        except ValueError as e:  # not base64: no Station takes it
+            raise StationKeyRejectedError(f"the key of station {station.id} is malformed") from e
+        try:
+            await conn.connect()
+        except OukitelAuthError as e:
+            _LOGGER.warning("Station %s at %s refused its key (%s)", station.id, where, e)
+            raise StationKeyRejectedError(f"station {station.id} refused its key: {e}") from None
+        except OukitelError as e:
+            _LOGGER.warning("Cannot connect to station %s at %s: %s", station.id, where, e)
+            raise StationUnreachableError(f"no Station answered at {where}: {e}") from None
+        _LOGGER.info("Station %s at %s: handshake OK (%.1f s)", station.id, where, time.monotonic() - started)
+        await link.start(conn)  # the reader runs before subscribing, as upstream does
+        return link
+
     # ---- Cloud Account ---------------------------------------------------
     async def login(self, region: str, email: str, password: str) -> list[CloudStation]:
         async def run(cloud: OukitelCloud) -> list[CloudStation]:
@@ -215,3 +242,117 @@ def broadcast_targets() -> list[str]:
             if not ip.startswith(("127.", "169.254.")):
                 targets.append(ip.rsplit(".", 1)[0] + ".255")
     return list(dict.fromkeys(targets))
+
+
+_DROPPED = object()
+
+
+class LanLink:
+    """An open link to one Station over the vendored ``OukitelConnection``.
+
+    The connection's reports (cmd20 pushes and replies to its periodic reads) are the Readings,
+    struct tags as nested ``{subtag: value}``. The connection keeps itself alive (re-subscribes
+    every 12 s); when its read loop ends (the Station closed the socket, or nothing arrived for
+    90 s) the Readings iterator ends.
+    """
+
+    def __init__(self, station_id: str, where: str) -> None:
+        self._station_id = station_id
+        self._where = where
+        self._conn: OukitelConnection | None = None
+        self._listener: asyncio.Task[None] | None = None
+        self._queue: asyncio.Queue[object] = asyncio.Queue()
+        self._closed = False
+        self._opened_at = time.monotonic()
+        self._reports = 0
+        self._quiet_warning: asyncio.TimerHandle | None = None
+
+    async def start(self, conn: OukitelConnection) -> None:
+        self._conn = conn
+        self._listener = asyncio.create_task(conn.listen(), name=f"lan-link:{self._station_id}")
+        self._listener.add_done_callback(self._listener_ended)
+        try:
+            await conn.subscribe_and_read()
+        except OukitelError as e:
+            await self.close()
+            _LOGGER.warning("Station %s at %s: subscribing failed: %s", self._station_id, self._where, e)
+            raise StationUnreachableError(f"station {self._station_id} dropped the link: {e}") from None
+        _LOGGER.info("Station %s at %s: subscribed to Telemetry", self._station_id, self._where)
+        self._quiet_warning = asyncio.get_running_loop().call_later(NO_TELEMETRY_WARNING_S, self._warn_quiet)
+
+    def deliver(self, report: dict[int, object]) -> None:
+        """``on_report`` of the connection; runs on the event loop."""
+        if self._closed:
+            return
+        self._reports += 1
+        if self._reports == 1:
+            _LOGGER.info(
+                "Station %s: first Telemetry %.1f s after connecting (%d Readings)",
+                self._station_id,
+                time.monotonic() - self._opened_at,
+                len(report),
+            )
+            if self._quiet_warning is not None:
+                self._quiet_warning.cancel()
+        self._queue.put_nowait(report)
+
+    async def readings(self) -> AsyncIterator[Readings]:
+        while True:
+            item = await self._queue.get()
+            if item is _DROPPED:
+                self._queue.put_nowait(_DROPPED)  # every later reader ends too
+                return
+            yield item  # type: ignore[misc]
+
+    async def write(self, tag: int, value: int | bool) -> None:
+        conn = self._conn
+        if self._closed or conn is None or self._listener is None or self._listener.done():
+            raise StationUnreachableError(f"the link to station {self._station_id} is closed")
+        try:
+            await conn.async_set(tag, value, is_bool=isinstance(value, bool))
+        except (OukitelError, AssertionError) as e:  # AssertionError: the socket went away meanwhile
+            raise StationUnreachableError(f"could not send to station {self._station_id}: {e}") from None
+        _LOGGER.info("Station %s: sent tag %d = %r", self._station_id, tag, value)
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self._quiet_warning is not None:
+            self._quiet_warning.cancel()
+        if self._listener is not None:
+            self._listener.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._listener
+        if self._conn is not None:
+            _LOGGER.info("Station %s: link closed (frames %s)", self._station_id, self._conn.stats())
+            await self._conn.close()
+        self._queue.put_nowait(_DROPPED)
+
+    def _listener_ended(self, task: asyncio.Task[None]) -> None:
+        if self._closed:
+            return
+        reason = "stopped" if task.cancelled() else (task.exception() or "stopped")
+        stats = self._conn.stats() if self._conn is not None else ""
+        _LOGGER.warning(
+            "Station %s at %s: link dropped after %.0f s (%s; frames %s)",
+            self._station_id,
+            self._where,
+            time.monotonic() - self._opened_at,
+            reason,
+            stats,
+        )
+        if self._quiet_warning is not None:
+            self._quiet_warning.cancel()
+        self._queue.put_nowait(_DROPPED)
+
+    def _warn_quiet(self) -> None:
+        if self._closed or self._reports:
+            return
+        _LOGGER.warning(
+            "Station %s: connected for %.0f s but no Telemetry yet (frames %s). A Station streams "
+            "Telemetry only while it has internet access itself.",
+            self._station_id,
+            NO_TELEMETRY_WARNING_S,
+            self._conn.stats() if self._conn is not None else "",
+        )
