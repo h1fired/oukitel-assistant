@@ -174,6 +174,10 @@ class AlertsEngine:
             if self._input_zero and not self._mains_lost:
                 self._mains_lost = True
                 self._raise("mains-lost", now, active=True)
+            elif not self._input_zero and self._mains_lost:
+                self._mains_lost = False
+                self._end("mains-lost", now)
+                self._raise("mains-restored", now, active=False)
         self._schedule(now)
 
     def _schedule(self, now: float) -> None:
@@ -184,8 +188,9 @@ class AlertsEngine:
         if self._timer is not None and self._timer is not asyncio.current_task():
             self._timer.cancel()
         self._timer = None
-        if deadlines:
-            self._timer = asyncio.create_task(self._wake_at(min(deadlines)))
+        upcoming = [d for d in deadlines if d > now]
+        if upcoming:
+            self._timer = asyncio.create_task(self._wake_at(min(upcoming)))
 
     async def _wake_at(self, deadline: float) -> None:
         await self._clock.sleep(deadline - self._clock.now())
