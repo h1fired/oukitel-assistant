@@ -56,22 +56,41 @@ class StationSnapshot:
     connection: Connection
     last_update: float
     battery: float
+    ac_input_w: float
+    dc_input_w: float
     input_w: float
     output_w: float
+    charge_w: float  # + into the battery, - out of it
+    on_battery: bool
     ports: tuple[Port, ...]
 
 
 def derive(station: StationRef, model: Model, state: StationState) -> StationSnapshot:
     r = state.readings
+    battery = _number(r.get(tags.BATTERY)) or 0
+    input_w = _number(r.get(tags.TOTAL_INPUT_POWER)) or 0
+    output_w = _number(r.get(tags.TOTAL_OUTPUT_POWER)) or 0
+    dc_input_w = _number(r.get(tags.DC_INPUT)) or 0
+    # The AC input Reading is the charging share only; total input also carries what the grid
+    # passes through to the loads, so the grid's part is the total minus solar/DC.
+    ac_input_w = max(0, input_w - dc_input_w)
+    charge_w = input_w - output_w
+    if battery >= 100 and charge_w > 0:
+        charge_w = 0  # a full battery takes nothing; the surplus is conversion slack
     return StationSnapshot(
         id=station.id,
         name=station.name,
         model=station.model or model.name,
         connection=state.connection,
         last_update=state.last_update,
-        battery=_number(r.get(tags.BATTERY)) or 0,
-        input_w=_number(r.get(tags.TOTAL_INPUT_POWER)) or 0,
-        output_w=_number(r.get(tags.TOTAL_OUTPUT_POWER)) or 0,
+        battery=battery,
+        ac_input_w=ac_input_w,
+        dc_input_w=dc_input_w,
+        input_w=input_w,
+        output_w=output_w,
+        charge_w=charge_w,
+        # There is no mains Reading: no input at all means the loads run from the battery.
+        on_battery=state.last_update > 0 and input_w == 0,
         ports=tuple(_port(spec, r) for spec in model.ports),
     )
 
@@ -101,8 +120,12 @@ def to_json(snapshot: StationSnapshot) -> dict[str, Any]:
         "connection": snapshot.connection,
         "lastUpdate": round(snapshot.last_update * 1000),
         "battery": snapshot.battery,
+        "acInputW": snapshot.ac_input_w,
+        "dcInputW": snapshot.dc_input_w,
         "inputW": snapshot.input_w,
         "outputW": snapshot.output_w,
+        "chargeW": snapshot.charge_w,
+        "onBattery": snapshot.on_battery,
         "ports": [_port_json(p) for p in snapshot.ports],
     }
 

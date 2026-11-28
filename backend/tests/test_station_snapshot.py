@@ -58,3 +58,44 @@ def test_a_port_switched_off_draws_nothing(start_app):
     assert ports["ac"]["watts"] == 0
     assert "volts" not in ports["ac"]
     assert ports["dc"]["on"] is True
+
+
+def test_input_is_split_into_grid_and_solar(start_app):
+    app = start_app(battery=50, ac_input_w=300, dc_input_w=120, loads={"ac": 100})
+
+    snap = snapshot(app)
+
+    assert snap["acInputW"] == 300
+    assert snap["dcInputW"] == 120
+    assert snap["inputW"] == 420
+    assert snap["outputW"] == 100
+
+
+def test_without_any_input_the_station_is_on_battery(start_app):
+    app = start_app(battery=70, loads={"ac": 150})
+
+    snap = snapshot(app)
+
+    assert snap["onBattery"] is True
+    assert snap["chargeW"] == -150
+
+
+def test_with_input_the_station_is_not_on_battery(start_app):
+    app = start_app(battery=70, ac_input_w=450, loads={"ac": 150})
+
+    snap = snapshot(app)
+
+    assert snap["onBattery"] is False
+    assert snap["chargeW"] == 300
+
+
+def test_a_full_battery_passes_the_grid_through_to_the_loads(start_app):
+    app = start_app(battery=100, ac_input_w=500, loads={"ac": 140})
+
+    snap = snapshot(app)
+
+    # the firmware counts passthrough in total input but not in the AC charging share
+    assert snap["acInputW"] == 140
+    assert snap["inputW"] == 140
+    assert snap["chargeW"] == 0
+    assert snap["onBattery"] is False
