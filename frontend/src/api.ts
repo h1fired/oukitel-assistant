@@ -24,6 +24,14 @@ export interface CloudStation {
   model: string;
 }
 
+/** `POST /api/stations/{id}/controls` succeeded: the Station took the change. `confirmed` is false
+ * when its Telemetry cannot show it (a setting it reports only to the cloud). */
+export interface ControlResult {
+  control: string;
+  value: unknown;
+  confirmed: boolean;
+}
+
 /** A failed call. `code` is stable (e.g. "wrong-credentials"); `message` is the server's English text. */
 export class ApiError extends Error {
   constructor(
@@ -61,6 +69,9 @@ export const api = {
     call<{ station: RegisteredStation }>("/api/onboarding/station", { body }),
   /** Recent Alerts, newest first. */
   alerts: (stationId: string) => call<{ alerts: Alert[] }>(`/api/stations/${encodeURIComponent(stationId)}/alerts`),
+  /** Fails with ApiError "confirmation-required" (409) for an unconfirmed Guarded Control. */
+  control: (stationId: string, body: { control: string; value: unknown; confirmed?: boolean }) =>
+    call<ControlResult>(`/api/stations/${encodeURIComponent(stationId)}/controls`, { body }),
   /** Demo mode only. */
   demo: () => call<DemoState>("/api/demo"),
   pickSituation: (situation: string) => call<DemoState>("/api/demo/situation", { method: "PUT", body: { situation } }),

@@ -1,13 +1,17 @@
 import { AlertBanner } from "./components/AlertBanner";
 import { AlertFeed } from "./components/AlertFeed";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { DemoBar } from "./components/DemoBar";
+import { FeedbackToast } from "./components/FeedbackToast";
 import { FlowDiagram } from "./components/FlowDiagram";
 import { PortCard } from "./components/PortCard";
 import { StatTile } from "./components/StatTile";
+import { StationSettings } from "./components/StationSettings";
 import { StatusPill } from "./components/StatusPill";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { copy } from "./copy";
 import { fmtW } from "./format";
+import { useControls } from "./station/useControls";
 import { useStation } from "./station/useStation";
 import { isLive, toneOf } from "./station/view";
 import { useTheme } from "./theme";
@@ -23,6 +27,7 @@ export function App() {
   const live = isLive(link, station);
   const tone = toneOf(link, station);
   const watts = (w: number) => (live ? fmtW(w) : "–");
+  const controls = useControls(station);
 
   return (
     <main className="screen">
@@ -59,14 +64,29 @@ export function App() {
         <>
           <h2 className="section-title">{copy.ports}</h2>
           <section className="ports">
-            {station.ports.map((p) => (
-              <PortCard key={p.id} port={p} live={live} voltageSetting={p.kind === "ac" ? station.outputVoltage : null} />
-            ))}
+            {station.ports.map((p) => {
+              const switchId = p.control;
+              return (
+                <PortCard
+                  key={p.id}
+                  port={p}
+                  live={live}
+                  voltageSetting={p.kind === "ac" ? station.outputVoltage : null}
+                  onSwitch={switchId ? (on) => controls.change(switchId, on) : undefined}
+                  busy={switchId ? controls.busy[switchId] : false}
+                />
+              );
+            })}
           </section>
         </>
       )}
 
+      {station && <StationSettings station={station} enabled={live} busy={controls.busy} onChange={controls.change} />}
+
       {station && <AlertFeed alerts={alerts} now={now} />}
+
+      {controls.asking && <ConfirmDialog request={controls.asking} onConfirm={controls.confirm} onCancel={controls.cancel} />}
+      <FeedbackToast feedback={controls.feedback} onDismiss={controls.dismiss} />
     </main>
   );
 }
