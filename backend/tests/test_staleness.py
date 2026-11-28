@@ -4,7 +4,7 @@ from conftest import START, next_snapshot, online
 
 
 def test_after_two_minutes_of_silence_the_station_is_stale(start_app):
-    app = start_app(battery=70, loads={"ac": 100})
+    app = start_app(battery=70, port_power={"ac": 100})
     app.update_station(silent=True)
 
     app.advance(119)
@@ -19,7 +19,7 @@ def test_after_two_minutes_of_silence_the_station_is_stale(start_app):
 
 
 def test_regular_telemetry_keeps_the_station_online(start_app):
-    app = start_app(battery=70, loads={"ac": 100}, telemetry_interval_s=2)
+    app = start_app(battery=70, port_power={"ac": 100}, telemetry_interval_s=2)
 
     app.advance(300)
 
@@ -27,7 +27,7 @@ def test_regular_telemetry_keeps_the_station_online(start_app):
 
 
 def test_going_stale_is_pushed_to_live_clients(start_app):
-    app = start_app(battery=70, loads={"ac": 100})
+    app = start_app(battery=70, port_power={"ac": 100})
 
     with app.live() as ws:
         next_snapshot(ws, online)
@@ -39,7 +39,7 @@ def test_going_stale_is_pushed_to_live_clients(start_app):
 
 
 def test_when_telemetry_resumes_the_station_is_online_again(start_app):
-    app = start_app(battery=70, loads={"ac": 100}, telemetry_interval_s=2)
+    app = start_app(battery=70, port_power={"ac": 100}, telemetry_interval_s=2)
     app.update_station(silent=True)
     app.advance(150)
     assert app.snapshot()["connection"] == "stale"

@@ -62,7 +62,7 @@ def test_full_passes_the_grid_through(start_app):
     assert snap["chargeW"] == 0
 
 
-def test_outage_runs_the_loads_from_the_battery(start_app):
+def test_outage_runs_the_ports_from_the_battery(start_app):
     app = start_app(demo=True)
     pick(app, "outage")
 

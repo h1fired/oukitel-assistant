@@ -17,10 +17,10 @@ def points(h: dict) -> list[tuple]:
 
 
 def test_the_last_24_hours_come_as_10_second_samples(start_app):
-    app = start_app(battery=50, ac_input_w=300, loads={"ac": 100})
+    app = start_app(battery=50, ac_input_w=300, port_power={"ac": 100})
 
     app.advance(30)
-    app.push_reading(ac_input_w=0, loads={"ac": 200})
+    app.push_reading(ac_input_w=0, port_power={"ac": 200})
     app.advance(20)
 
     h = history(app)
@@ -36,10 +36,10 @@ def test_the_last_24_hours_come_as_10_second_samples(start_app):
 
 
 def test_a_sample_is_the_mean_over_its_10_seconds(start_app):
-    app = start_app(battery=50, loads={"ac": 100}, telemetry_interval_s=60)
+    app = start_app(battery=50, port_power={"ac": 100}, telemetry_interval_s=60)
 
     app.advance(4)
-    app.push_reading(loads={"ac": 200})  # 100 W for 4 s, then 200 W for 6 s
+    app.push_reading(port_power={"ac": 200})  # 100 W for 4 s, then 200 W for 6 s
     app.advance(6)
 
     [(t, _, output, _)] = points(history(app))
@@ -47,7 +47,7 @@ def test_a_sample_is_the_mean_over_its_10_seconds(start_app):
 
 
 def test_while_the_station_sends_no_telemetry_history_has_a_gap(start_app):
-    app = start_app(battery=70, loads={"ac": 100}, telemetry_interval_s=10)
+    app = start_app(battery=70, port_power={"ac": 100}, telemetry_interval_s=10)
     app.advance(60)
     app.update_station(silent=True)
     app.advance(600)  # stale after 2 min of silence
@@ -67,9 +67,9 @@ def test_while_the_station_sends_no_telemetry_history_has_a_gap(start_app):
 
 
 def test_after_7_days_the_10_second_samples_give_way_to_1_minute_means(start_app):
-    app = start_app(battery=50, loads={"ac": 10}, telemetry_interval_s=60)
+    app = start_app(battery=50, port_power={"ac": 10}, telemetry_interval_s=60)
     app.advance(50)
-    app.push_reading(loads={"ac": 40})  # first minute: 10 W for 50 s, then 40 W for 10 s
+    app.push_reading(port_power={"ac": 40})  # first minute: 10 W for 50 s, then 40 W for 10 s
     app.advance(70)
     window = {"range_": "1h", "end": START + 120}
 
@@ -86,7 +86,7 @@ def test_after_7_days_the_10_second_samples_give_way_to_1_minute_means(start_app
 
 
 def test_ranges_longer_than_a_day_come_as_1_minute_means(start_app):
-    app = start_app(battery=50, loads={"ac": 100})
+    app = start_app(battery=50, port_power={"ac": 100})
     app.advance(120)
 
     h = history(app, "7d")
@@ -96,7 +96,7 @@ def test_ranges_longer_than_a_day_come_as_1_minute_means(start_app):
 
 
 def test_after_a_year_only_the_daily_energy_remains(start_app):
-    app = start_app(loads={"ac": 100}, telemetry_interval_s=3600)
+    app = start_app(port_power={"ac": 100}, telemetry_interval_s=3600)
     app.update_station(silent=True)  # 100 W until it is stale, 2 min after START
 
     app.advance(365 * DAY + 3600)
@@ -108,7 +108,7 @@ def test_after_a_year_only_the_daily_energy_remains(start_app):
 
 
 def test_history_survives_a_restart(start_app):
-    app = start_app(battery=50, loads={"ac": 100})
+    app = start_app(battery=50, port_power={"ac": 100})
     app.advance(60)
     before = points(history(app))
 

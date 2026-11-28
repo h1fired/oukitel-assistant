@@ -77,7 +77,7 @@ def test_the_new_name_survives_reconnecting_and_a_restart(start_app):
 
 def test_battery_capacity_changes_the_runtime_estimate_at_once(start_app):
     # 50 % of 1024 Wh at 512 W lasts an hour; of 1536 Wh, an hour and a half
-    app = start_app(battery=50, loads={"ac": 512})
+    app = start_app(battery=50, port_power={"ac": 512})
     assert app.snapshot()["runtimeMin"] == 60
 
     with app.live() as ws:
@@ -91,7 +91,7 @@ def test_battery_capacity_changes_the_runtime_estimate_at_once(start_app):
 
 def test_battery_capacity_changes_the_time_to_full_and_survives_a_restart(start_app):
     # 50 % of 2048 Wh missing at a net 256 W takes four hours
-    app = start_app(battery=50, ac_input_w=356, loads={"ac": 100})
+    app = start_app(battery=50, ac_input_w=356, port_power={"ac": 100})
     put_settings(app, capacityWh=2048)
 
     app.restart()
@@ -101,7 +101,7 @@ def test_battery_capacity_changes_the_time_to_full_and_survives_a_restart(start_
 
 
 def test_battery_capacity_can_go_back_to_the_models(start_app):
-    app = start_app(battery=50, loads={"ac": 512})
+    app = start_app(battery=50, port_power={"ac": 512})
     put_settings(app, capacityWh=1536)
 
     res = put_settings(app, capacityWh=None)
@@ -118,7 +118,7 @@ def alert_kinds(app) -> list[str]:
 
 
 def test_the_low_battery_threshold_decides_when_the_alert_fires_without_a_restart(start_app):
-    app = start_app(battery=35, loads={"ac": 100})  # on battery from the start
+    app = start_app(battery=35, port_power={"ac": 100})  # on battery from the start
     res = put_settings(app, lowBatteryPct=30)
     assert res.status_code == 200
     assert res.json()["stations"][0]["lowBatteryPct"] == 30
@@ -131,7 +131,7 @@ def test_the_low_battery_threshold_decides_when_the_alert_fires_without_a_restar
 
 
 def test_the_low_battery_threshold_decides_the_status_pill(start_app):
-    app = start_app(battery=25, loads={"ac": 100})
+    app = start_app(battery=25, port_power={"ac": 100})
     assert app.snapshot()["status"] == "on-battery"
 
     put_settings(app, lowBatteryPct=30)
@@ -140,7 +140,7 @@ def test_the_low_battery_threshold_decides_the_status_pill(start_app):
 
 
 def test_the_low_battery_threshold_survives_a_restart(start_app):
-    app = start_app(battery=25, loads={"ac": 100})
+    app = start_app(battery=25, port_power={"ac": 100})
     put_settings(app, lowBatteryPct=15)
 
     app.restart()

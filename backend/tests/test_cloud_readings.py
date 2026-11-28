@@ -44,7 +44,7 @@ def test_a_change_in_cloud_only_readings_reaches_live_clients(start_app):
 
 
 def test_a_failing_cloud_does_not_affect_lan_telemetry(start_app):
-    app = start_app(battery=70, loads={"ac": 100}, cloud_available=False, telemetry_interval_s=2)
+    app = start_app(battery=70, port_power={"ac": 100}, cloud_available=False, telemetry_interval_s=2)
 
     app.advance(600)
     app.push_reading(battery=69)

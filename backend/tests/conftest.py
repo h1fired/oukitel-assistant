@@ -129,10 +129,10 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
             demo: bool = False,
             local_tz: tzinfo = LOCAL_TZ,
             notifiers: Sequence[Notifier] = (),
-            **station_state: Any,
+            **station_setup: Any,
         ) -> Harness:
             clock = FakeClock(START)
-            station = SimulatedStation(clock, **station_state)
+            station = SimulatedStation(clock, **station_setup)
             running: list[ExitStack] = []
 
             def stop() -> None:

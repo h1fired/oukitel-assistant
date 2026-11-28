@@ -50,7 +50,7 @@ def make_app(args: argparse.Namespace) -> FastAPI:
     clock = SystemClock()
     dist = FRONTEND_DIR / "dist"
     if args.demo:
-        station = SimulatedStation(clock, load_jitter_w=8)
+        station = SimulatedStation(clock, power_jitter_w=8)
         station.set_situation("charging")
         return create_app(
             gateway=station, clock=clock, db_path=args.data_dir / "demo.sqlite", frontend_dist=dist, demo=True

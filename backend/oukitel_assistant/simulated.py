@@ -1,7 +1,9 @@
 """Simulated Station: an in-memory Station gateway for demo mode and tests.
 
 It simulates a P1000E Plus (``p11uve``): it reports the same thing-model tags a real one does
-over the LAN, including its firmware quirks (remaining time pinned to 5940, no temperature).
+over the LAN, including its firmware quirks (remaining time pinned to the Model's "unknown"
+value, no temperature). Which Ports it has, which can be switched and where their Readings go
+come from the Model catalog.
 It produces believable Telemetry on the injected Clock and is scriptable: tests change its
 situation with ``update`` and make it report right away with ``push_reading``; demo mode picks
 one of the ready-made ``SITUATIONS`` with ``set_situation``. All methods must be called on the
@@ -37,28 +39,22 @@ from .gateway import (
     StationRef,
     StationUnreachableError,
 )
+from .models import PortSpec, model_for
 
 _DROPPED = object()
 
-PORT_IDS = ("ac", "usb1", "usb2", "typec1", "typec2", "dc")
-SWITCHABLE = ("ac", "dc")
 AC_VOLTS = 230
 CAR_VOLTS = 12
-UNKNOWN_REMAINING_MIN = 5940  # what p11uve firmware reports instead of a real remaining time
 
-
-def _loads(**watts: float) -> dict[str, float]:
-    return {port: watts.get(port, 0.0) for port in PORT_IDS}
-
-
-# Ready-made situations for demo mode, so every main-screen state can be shown. The connection
-# situations ("stale", "offline", "relogin") keep whatever is going on; see ``set_situation``.
+# Ready-made Situations for demo mode, so every main-screen Situation can be shown. ``port_power``
+# is what is plugged into each Port (W); Ports left out draw nothing. The connection Situations
+# ("stale", "offline", "relogin") keep whatever is going on; see ``set_situation``.
 SITUATIONS: dict[str, dict[str, object]] = {
-    "charging": dict(battery=47, ac_input_w=450, dc_input_w=0, loads=_loads(ac=96, usb1=7, typec1=18)),
-    "full": dict(battery=100, ac_input_w=500, dc_input_w=0, loads=_loads(ac=142, usb1=5, typec1=9)),
-    "outage": dict(battery=72, ac_input_w=0, dc_input_w=0, loads=_loads(ac=118, usb1=6, usb2=4, typec1=22, dc=12)),
-    "low-battery": dict(battery=14, ac_input_w=0, dc_input_w=0, loads=_loads(ac=88, usb1=6, typec1=15)),
-    "solar": dict(battery=63, ac_input_w=0, dc_input_w=236, loads=_loads(ac=41, typec1=12)),
+    "charging": dict(battery=47, ac_input_w=450, dc_input_w=0, port_power=dict(ac=96, usb1=7, typec1=18)),
+    "full": dict(battery=100, ac_input_w=500, dc_input_w=0, port_power=dict(ac=142, usb1=5, typec1=9)),
+    "outage": dict(battery=72, ac_input_w=0, dc_input_w=0, port_power=dict(ac=118, usb1=6, usb2=4, typec1=22, dc=12)),
+    "low-battery": dict(battery=14, ac_input_w=0, dc_input_w=0, port_power=dict(ac=88, usb1=6, typec1=15)),
+    "solar": dict(battery=63, ac_input_w=0, dc_input_w=236, port_power=dict(ac=41, typec1=12)),
     "stale": dict(silent=True),
     "offline": dict(reachable=False),
     "relogin": dict(key_rejected=True),
@@ -73,12 +69,12 @@ class SimulatedStation:
         battery: float = 62,
         ac_input_w: float = 0,
         dc_input_w: float = 0,
-        loads: Mapping[str, float] | None = None,
+        port_power: Mapping[str, float] | None = None,
         ports_on: Mapping[str, bool] | None = None,
-        reported_remaining_min: int = UNKNOWN_REMAINING_MIN,
+        reported_remaining_min: int | None = None,  # None: the Model's "unknown" value
         capacity_wh: float = 1024,
         telemetry_interval_s: float = 2.0,
-        load_jitter_w: float = 0,
+        power_jitter_w: float = 0,
         seed: int | None = None,
         station_id: str = "a0b1c2d3e4f5",
         name: str = "Demo Station",
@@ -96,6 +92,9 @@ class SimulatedStation:
         rejects_writes: bool = False,
     ) -> None:
         self.station_id = station_id
+        model = model_for(product_key)
+        self._ports: tuple[PortSpec, ...] = model.ports
+        self._port_ids = tuple(p.id for p in model.ports)
         self.cloud_station = CloudStation(id=station_id, name=name, product_key=product_key, key=key, mac=mac)
         self.host = host
         self.cloud_password = cloud_password
@@ -116,13 +115,15 @@ class SimulatedStation:
         self._battery = float(battery)
         self._ac_input_w = float(ac_input_w)
         self._dc_input_w = float(dc_input_w)
-        self._base_loads = {p: 0.0 for p in PORT_IDS}
-        self._loads = dict(self._base_loads)
-        self._on = {p: True for p in SWITCHABLE}
+        self._plugged_w = {p: 0.0 for p in self._port_ids}  # what is plugged into each Port
+        self._port_power = dict(self._plugged_w)  # what each Port draws right now (AC wobbles)
+        self._on = {p.id: True for p in model.ports if p.switchable}
+        if reported_remaining_min is None:
+            reported_remaining_min = model.remaining_time_sentinel or 0
         self._reported_remaining_min = reported_remaining_min
         self._capacity_wh = capacity_wh
         self._interval = telemetry_interval_s
-        self._jitter = load_jitter_w
+        self._jitter = power_jitter_w
         self._rng = random.Random(seed)
         self._silent = False
         # Station settings, as raw thing-model values
@@ -131,7 +132,7 @@ class SimulatedStation:
         self._frequency = 0  # 50 Hz
         self.situation: str | None = None  # the last situation picked with set_situation
         self._links: set[_SimulatedLink] = set()
-        self.update(loads=loads or {}, ports_on=ports_on or {})
+        self.update(port_power=port_power or {}, ports_on=ports_on or {})
 
     # ---- Station gateway -------------------------------------------------
     async def login(self, region: str, email: str, password: str) -> list[CloudStation]:
@@ -185,7 +186,7 @@ class SimulatedStation:
         battery: float | None = None,
         ac_input_w: float | None = None,
         dc_input_w: float | None = None,
-        loads: Mapping[str, float] | None = None,
+        port_power: Mapping[str, float] | None = None,
         ports_on: Mapping[str, bool] | None = None,
         reported_remaining_min: int | None = None,
         silent: bool | None = None,
@@ -193,8 +194,8 @@ class SimulatedStation:
     ) -> None:
         """Change the situation; it shows up with the next periodic Telemetry.
 
-        ``ac_input_w`` / ``dc_input_w`` are what the grid / solar can deliver; ``loads`` is what
-        is plugged into each Port (W). ``silent`` keeps the link up but stops Telemetry, like a
+        ``ac_input_w`` / ``dc_input_w`` are what the grid / solar can deliver; ``port_power`` is
+        the Power drawn by what is plugged into each Port (W). ``silent`` keeps the link up but stops Telemetry, like a
         real Station that lost its internet access. Anything not named keeps its current value.
         """
         if battery is not None:
@@ -203,12 +204,12 @@ class SimulatedStation:
             self._ac_input_w = float(ac_input_w)
         if dc_input_w is not None:
             self._dc_input_w = float(dc_input_w)
-        for port, watts in (loads or {}).items():
-            if port not in PORT_IDS:
+        for port, watts in (port_power or {}).items():
+            if port not in self._plugged_w:
                 raise ValueError(f"unknown Port {port!r}")
-            self._base_loads[port] = float(watts)
+            self._plugged_w[port] = float(watts)
         for port, on in (ports_on or {}).items():
-            if port not in SWITCHABLE:
+            if port not in self._on:
                 raise ValueError(f"Port {port!r} cannot be switched")
             self._on[port] = bool(on)
         if reported_remaining_min is not None:
@@ -217,7 +218,7 @@ class SimulatedStation:
             self._silent = silent
         if rejects_writes is not None:
             self.rejects_writes = rejects_writes
-        self._loads = dict(self._base_loads)
+        self._port_power = dict(self._plugged_w)
 
     def push_reading(self, **situation: object) -> None:
         """Change the situation (see ``update``) and report it right now."""
@@ -257,7 +258,7 @@ class SimulatedStation:
     def set_situation(self, name: str) -> None:
         """Switch to one of ``SITUATIONS`` and report it right away.
 
-        The connection situations keep whatever is going on: "stale" only stops the Telemetry,
+        The connection Situations keep whatever is going on: "stale" only stops the Telemetry,
         "offline" takes the Station off the network, "relogin" gives it a new key while the
         stored Cloud Account login stops working until the owner signs in again.
         """
@@ -275,17 +276,23 @@ class SimulatedStation:
             self.rotate_key(f"{self.cloud_station.key.rstrip('=')}{self._rotations}==")
         else:
             self.reachable = True
-            self.push_reading(**situation, ports_on={p: True for p in SWITCHABLE}, silent=False)
+            plugged = situation.get("port_power", {})
+            assert isinstance(plugged, dict)
+            self.push_reading(
+                **{**situation, "port_power": {p: plugged.get(p, 0.0) for p in self._port_ids}},
+                ports_on=dict.fromkeys(self._on, True),
+                silent=False,
+            )
 
     # ---- internals -------------------------------------------------------
     def _write(self, tag: int, value: int | bool) -> None:
         """A write arrived on a link. Applied writes are echoed in a report to every link."""
         if self._silent or self.rejects_writes:
             return  # acknowledged, but not applied
-        if tag == tags.AC_SWITCH:
-            self._on["ac"] = bool(value)
-        elif tag == tags.DC_SWITCH:
-            self._on["dc"] = bool(value)
+        switched = [p.id for p in self._ports if p.switch_tag == tag]
+        if switched:
+            for port in switched:
+                self._on[port] = bool(value)
         elif tag == tags.LED_MODE:
             self._led = int(value)
         elif tag == tags.AC_CHARGE_LIMIT:
@@ -300,11 +307,11 @@ class SimulatedStation:
             link.deliver(self._telemetry())
 
     def _port_w(self, port: str) -> float:
-        return self._loads[port] if self._on.get(port, True) else 0.0
+        return self._port_power[port] if self._on.get(port, True) else 0.0
 
     def _flows(self) -> tuple[float, float, float]:
-        """(AC input, DC input, output) in W. A full battery takes only what the loads draw."""
-        output = sum(self._port_w(p) for p in PORT_IDS)
+        """(AC input, DC input, output) in W. A full battery takes only what the Ports draw."""
+        output = sum(self._port_w(p) for p in self._port_ids)
         ac, dc = self._ac_input_w, self._dc_input_w
         if self._battery >= 100:
             surplus = ac + dc - output
@@ -316,35 +323,41 @@ class SimulatedStation:
 
     def _telemetry(self) -> Readings:
         ac_in, dc_in, output = self._flows()
-        ac_on, dc_on = self._on["ac"], self._on["dc"]
-
-        def w(port: str) -> int:
-            return round(self._port_w(port))
-
-        return {
+        readings: Readings = {
             tags.BATTERY: round(self._battery),
             tags.REMAINING_TIME: self._reported_remaining_min,
             tags.TOTAL_INPUT_POWER: round(ac_in + dc_in),
             tags.TOTAL_OUTPUT_POWER: round(output),
-            tags.AC_DATA: {2: w("ac"), 3: self.output_voltage if ac_on else 0},
-            tags.USB_DATA: {2: w("usb1"), 3: w("usb2")},
-            tags.TYPEC_DATA: {2: w("typec1"), 5: w("typec2")},
-            tags.DC_DATA: {2: w("dc"), 3: CAR_VOLTS if dc_on else 0, 4: round(w("dc") / CAR_VOLTS)},
-            # ac_input is the AC charging share only; passthrough to the loads is not in it
+        }
+        for spec in self._ports:  # each Port's Readings go into its struct tag, as the catalog says
+            struct = readings.setdefault(spec.tag, {})
+            assert isinstance(struct, dict)
+            on = self._on.get(spec.id, True)
+            watts = round(self._port_w(spec.id))
+            struct[spec.power_subtag] = watts
+            if spec.volts_subtag is not None:
+                volts = self.output_voltage if spec.kind == "ac" else CAR_VOLTS
+                struct[spec.volts_subtag] = volts if on else 0
+            if spec.kind == "dc":
+                struct[4] = round(watts / CAR_VOLTS)  # car A
+            if spec.switch_tag is not None:
+                readings[spec.switch_tag] = on
+        return {
+            **readings,
+            # ac_input is the AC charging share only; passthrough to the Ports is not in it
             tags.AC_CHARGING_INPUT: round(min(ac_in, max(0.0, ac_in + dc_in - output))),
             tags.DC_INPUT: round(dc_in),
-            tags.AC_SWITCH: ac_on,
-            tags.DC_SWITCH: dc_on,
             tags.LED_MODE: self._led,
             tags.AC_CHARGE_LIMIT: self._ac_charge_limit,
             tags.OUTPUT_FREQUENCY: self._frequency,
         }
 
     def _step(self, dt: float) -> None:
-        """Advance the physics by dt seconds: the AC load wobbles, the battery integrates net Power."""
-        if self._jitter and self._base_loads["ac"] > 0:
+        """Advance the physics by dt seconds: the AC Port's Power wobbles, the battery integrates
+        net Power."""
+        if self._jitter and self._plugged_w.get("ac", 0) > 0:
             wobble = self._rng.uniform(-self._jitter, self._jitter)
-            self._loads["ac"] = max(0.0, self._base_loads["ac"] + wobble)
+            self._port_power["ac"] = max(0.0, self._plugged_w["ac"] + wobble)
         ac_in, dc_in, output = self._flows()
         net_w = ac_in + dc_in - output
         self._battery += net_w * dt / 3600 / self._capacity_wh * 100

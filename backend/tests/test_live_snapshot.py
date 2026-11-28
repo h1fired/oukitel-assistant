@@ -4,7 +4,7 @@ from conftest import START, next_snapshot, online
 
 
 def test_connecting_client_receives_the_current_snapshot(start_app):
-    app = start_app(battery=40, loads={"ac": 120})
+    app = start_app(battery=40, port_power={"ac": 120})
 
     with app.live() as ws:
         snap = next_snapshot(ws, online)
@@ -17,7 +17,7 @@ def test_connecting_client_receives_the_current_snapshot(start_app):
 
 
 def test_a_pushed_reading_reaches_the_client(start_app):
-    app = start_app(battery=40, loads={"ac": 120})
+    app = start_app(battery=40, port_power={"ac": 120})
 
     with app.live() as ws:
         next_snapshot(ws, online)
@@ -42,11 +42,11 @@ def test_telemetry_follows_the_clock_and_the_battery_charges(start_app):
 
 
 def test_a_new_situation_shows_up_with_the_next_telemetry(start_app):
-    app = start_app(battery=80, loads={"ac": 100}, telemetry_interval_s=2)
+    app = start_app(battery=80, port_power={"ac": 100}, telemetry_interval_s=2)
 
     with app.live() as ws:
         next_snapshot(ws, online)
-        app.update_station(ac_input_w=600, loads={"ac": 250})
+        app.update_station(ac_input_w=600, port_power={"ac": 250})
         app.advance(2)
         snap = next_snapshot(ws, lambda s: s["lastUpdate"] == (START + 2) * 1000)
 

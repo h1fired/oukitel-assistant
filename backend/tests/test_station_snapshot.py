@@ -27,7 +27,7 @@ def ports_of(snap: dict) -> dict[str, dict]:
 
 
 def test_every_port_of_the_model_reports_its_power(start_app):
-    app = start_app(loads={"ac": 96, "usb1": 7, "typec1": 18, "dc": 12})
+    app = start_app(port_power={"ac": 96, "usb1": 7, "typec1": 18, "dc": 12})
 
     snap = app.snapshot()
 
@@ -45,7 +45,7 @@ def test_every_port_of_the_model_reports_its_power(start_app):
 
 
 def test_a_port_switched_off_draws_nothing(start_app):
-    app = start_app(loads={"ac": 96, "dc": 12}, ports_on={"ac": False})
+    app = start_app(port_power={"ac": 96, "dc": 12}, ports_on={"ac": False})
 
     ports = ports_of(app.snapshot())
 
@@ -56,7 +56,7 @@ def test_a_port_switched_off_draws_nothing(start_app):
 
 
 def test_input_is_split_into_grid_and_solar(start_app):
-    app = start_app(battery=50, ac_input_w=300, dc_input_w=120, loads={"ac": 100})
+    app = start_app(battery=50, ac_input_w=300, dc_input_w=120, port_power={"ac": 100})
 
     snap = app.snapshot()
 
@@ -67,7 +67,7 @@ def test_input_is_split_into_grid_and_solar(start_app):
 
 
 def test_without_any_input_the_station_is_on_battery(start_app):
-    app = start_app(battery=70, loads={"ac": 150})
+    app = start_app(battery=70, port_power={"ac": 150})
 
     snap = app.snapshot()
 
@@ -76,7 +76,7 @@ def test_without_any_input_the_station_is_on_battery(start_app):
 
 
 def test_with_input_the_station_is_not_on_battery(start_app):
-    app = start_app(battery=70, ac_input_w=450, loads={"ac": 150})
+    app = start_app(battery=70, ac_input_w=450, port_power={"ac": 150})
 
     snap = app.snapshot()
 
@@ -84,8 +84,8 @@ def test_with_input_the_station_is_not_on_battery(start_app):
     assert snap["chargeW"] == 300
 
 
-def test_a_full_battery_passes_the_grid_through_to_the_loads(start_app):
-    app = start_app(battery=100, ac_input_w=500, loads={"ac": 140})
+def test_a_full_battery_passes_the_grid_through_to_the_ports(start_app):
+    app = start_app(battery=100, ac_input_w=500, port_power={"ac": 140})
 
     snap = app.snapshot()
 
@@ -102,7 +102,7 @@ def test_a_full_battery_passes_the_grid_through_to_the_loads(start_app):
 
 def test_on_battery_with_the_5940_sentinel_the_runtime_is_estimated(start_app):
     # 50 % of 1024 Wh = 512 Wh; at 512 W that lasts one hour
-    app = start_app(battery=50, loads={"ac": 512})
+    app = start_app(battery=50, port_power={"ac": 512})
 
     snap = app.snapshot()
 
@@ -112,7 +112,7 @@ def test_on_battery_with_the_5940_sentinel_the_runtime_is_estimated(start_app):
 
 
 def test_on_battery_a_plausible_reported_runtime_is_used(start_app):
-    app = start_app(battery=50, loads={"ac": 512}, reported_remaining_min=95)
+    app = start_app(battery=50, port_power={"ac": 512}, reported_remaining_min=95)
 
     snap = app.snapshot()
 
@@ -122,7 +122,7 @@ def test_on_battery_a_plausible_reported_runtime_is_used(start_app):
 
 def test_while_charging_the_time_to_full_is_estimated(start_app):
     # 50 % of 1024 Wh missing; at a net 256 W into the battery that takes two hours
-    app = start_app(battery=50, ac_input_w=356, loads={"ac": 100})
+    app = start_app(battery=50, ac_input_w=356, port_power={"ac": 100})
 
     snap = app.snapshot()
 
@@ -132,7 +132,7 @@ def test_while_charging_the_time_to_full_is_estimated(start_app):
 
 
 def test_while_charging_a_plausible_reported_time_to_full_is_used(start_app):
-    app = start_app(battery=50, ac_input_w=356, loads={"ac": 100}, reported_remaining_min=110)
+    app = start_app(battery=50, ac_input_w=356, port_power={"ac": 100}, reported_remaining_min=110)
 
     snap = app.snapshot()
 
@@ -141,7 +141,7 @@ def test_while_charging_a_plausible_reported_time_to_full_is_used(start_app):
 
 
 def test_a_full_battery_has_neither_runtime_nor_time_to_full(start_app):
-    app = start_app(battery=100, ac_input_w=500, loads={"ac": 140})
+    app = start_app(battery=100, ac_input_w=500, port_power={"ac": 140})
 
     snap = app.snapshot()
 
@@ -152,12 +152,12 @@ def test_a_full_battery_has_neither_runtime_nor_time_to_full(start_app):
 @pytest.mark.parametrize(
     ("situation", "status"),
     [
-        (dict(battery=14, loads={"ac": 100}), "low-battery"),
-        (dict(battery=20, loads={"ac": 100}), "on-battery"),
-        (dict(battery=100, ac_input_w=500, loads={"ac": 100}), "full"),
-        (dict(battery=60, ac_input_w=400, loads={"ac": 100}), "charging"),
-        (dict(battery=60, dc_input_w=200, loads={"ac": 100}), "charging"),
-        (dict(battery=60, ac_input_w=100, loads={"ac": 100}), "idle"),
+        (dict(battery=14, port_power={"ac": 100}), "low-battery"),
+        (dict(battery=20, port_power={"ac": 100}), "on-battery"),
+        (dict(battery=100, ac_input_w=500, port_power={"ac": 100}), "full"),
+        (dict(battery=60, ac_input_w=400, port_power={"ac": 100}), "charging"),
+        (dict(battery=60, dc_input_w=200, port_power={"ac": 100}), "charging"),
+        (dict(battery=60, ac_input_w=100, port_power={"ac": 100}), "idle"),
     ],
 )
 def test_status_follows_the_situation(start_app, situation, status):

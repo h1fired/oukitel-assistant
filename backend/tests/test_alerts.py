@@ -10,7 +10,7 @@ def kinds(alerts: list[dict]) -> list[str]:
 
 
 def test_mains_lost_after_thirty_seconds_without_input(start_app):
-    app = start_app(battery=80, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=80, ac_input_w=400, port_power={"ac": 100})
     app.push_reading(ac_input_w=0)
 
     app.advance(29)
@@ -25,7 +25,7 @@ def test_mains_lost_after_thirty_seconds_without_input(start_app):
 
 
 def test_a_moment_without_input_is_not_an_outage(start_app):
-    app = start_app(battery=80, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=80, ac_input_w=400, port_power={"ac": 100})
     app.push_reading(ac_input_w=0)
     app.advance(20)
     app.push_reading(ac_input_w=400)
@@ -36,7 +36,7 @@ def test_a_moment_without_input_is_not_an_outage(start_app):
 
 
 def test_mains_restored_after_thirty_seconds_of_input_following_a_loss(start_app):
-    app = start_app(battery=80, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=80, ac_input_w=400, port_power={"ac": 100})
     app.push_reading(ac_input_w=0)
     app.advance(30)
     restored_at = START + 30
@@ -56,7 +56,7 @@ def test_mains_restored_after_thirty_seconds_of_input_following_a_loss(start_app
 
 
 def test_input_returning_only_briefly_does_not_restore_mains(start_app):
-    app = start_app(battery=80, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=80, ac_input_w=400, port_power={"ac": 100})
     app.push_reading(ac_input_w=0)
     app.advance(30)
 
@@ -71,7 +71,7 @@ def test_input_returning_only_briefly_does_not_restore_mains(start_app):
 
 
 def test_input_present_from_the_start_raises_nothing(start_app):
-    app = start_app(battery=80, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=80, ac_input_w=400, port_power={"ac": 100})
 
     app.advance(120)
 
@@ -79,7 +79,7 @@ def test_input_present_from_the_start_raises_nothing(start_app):
 
 
 def test_low_battery_fires_once_on_battery_below_twenty_percent(start_app):
-    app = start_app(battery=22, loads={"ac": 100})  # an outage from the start
+    app = start_app(battery=22, port_power={"ac": 100})  # an outage from the start
     app.advance(30)
     assert kinds(app.alerts()) == ["mains-lost"]
 
@@ -98,7 +98,7 @@ def test_low_battery_fires_once_on_battery_below_twenty_percent(start_app):
 
 
 def test_low_battery_does_not_flap_around_the_threshold_and_rearms_five_points_above(start_app):
-    app = start_app(battery=19, loads={"ac": 100})
+    app = start_app(battery=19, port_power={"ac": 100})
     assert kinds(app.alerts()) == ["low-battery"]
 
     for level in (20, 19, 21, 18, 24, 19):
@@ -114,7 +114,7 @@ def test_low_battery_does_not_flap_around_the_threshold_and_rearms_five_points_a
 
 
 def test_low_battery_needs_the_station_on_battery(start_app):
-    app = start_app(battery=15, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=15, ac_input_w=400, port_power={"ac": 100})
 
     app.advance(60)
 
@@ -122,7 +122,7 @@ def test_low_battery_needs_the_station_on_battery(start_app):
 
 
 def test_low_battery_alert_ends_when_power_returns(start_app):
-    app = start_app(battery=15, loads={"ac": 100})
+    app = start_app(battery=15, port_power={"ac": 100})
     app.push_reading(ac_input_w=400)
 
     [low] = app.alerts()
@@ -131,7 +131,7 @@ def test_low_battery_alert_ends_when_power_returns(start_app):
 
 
 def test_low_battery_threshold_comes_from_the_station_preferences(start_app):
-    app = start_app(battery=35, loads={"ac": 100})
+    app = start_app(battery=35, port_power={"ac": 100})
     app.set_station_preferences(low_battery_pct=30)
     app.restart()
 
@@ -143,7 +143,7 @@ def test_low_battery_threshold_comes_from_the_station_preferences(start_app):
 
 
 def test_station_silent_for_over_two_minutes_raises_offline(start_app):
-    app = start_app(battery=70, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=70, ac_input_w=400, port_power={"ac": 100})
     app.update_station(silent=True)
 
     app.advance(119)
@@ -162,7 +162,7 @@ def test_station_silent_for_over_two_minutes_raises_offline(start_app):
 
 
 def test_station_unreachable_after_a_restart_raises_offline_two_minutes_later(start_app):
-    app = start_app(battery=70, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=70, ac_input_w=400, port_power={"ac": 100})
     app.script(lambda s: s.set_reachable(False))
     app.restart()
 
@@ -174,7 +174,7 @@ def test_station_unreachable_after_a_restart_raises_offline_two_minutes_later(st
 
 
 def test_station_off_the_network_for_over_two_minutes_raises_offline(start_app):
-    app = start_app(battery=70, ac_input_w=400, loads={"ac": 100}, telemetry_interval_s=2)
+    app = start_app(battery=70, ac_input_w=400, port_power={"ac": 100}, telemetry_interval_s=2)
     app.advance(10)
     last_heard = START + 10
     app.script(lambda s: s.set_reachable(False))  # its link drops and reconnecting fails
@@ -195,7 +195,7 @@ def test_station_off_the_network_for_over_two_minutes_raises_offline(start_app):
 
 
 def test_a_dropped_link_that_reconnects_at_once_raises_nothing(start_app):
-    app = start_app(battery=70, ac_input_w=400, loads={"ac": 100}, telemetry_interval_s=2)
+    app = start_app(battery=70, ac_input_w=400, port_power={"ac": 100}, telemetry_interval_s=2)
     app.advance(600)
 
     app.script(lambda s: s.drop_link())
@@ -205,7 +205,7 @@ def test_a_dropped_link_that_reconnects_at_once_raises_nothing(start_app):
 
 
 def test_battery_full_fires_once_when_it_reaches_one_hundred(start_app):
-    app = start_app(battery=98, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=98, ac_input_w=400, port_power={"ac": 100})
     app.push_reading(battery=99)
     assert app.alerts() == []
 
@@ -221,7 +221,7 @@ def test_battery_full_fires_once_when_it_reaches_one_hundred(start_app):
 
 
 def test_battery_full_rearms_after_the_battery_drops_to_ninety_five(start_app):
-    app = start_app(battery=99, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=99, ac_input_w=400, port_power={"ac": 100})
     app.push_reading(battery=100)
 
     app.push_reading(battery=95)
@@ -231,7 +231,7 @@ def test_battery_full_rearms_after_the_battery_drops_to_ninety_five(start_app):
 
 
 def test_a_station_already_full_when_watching_starts_raises_nothing(start_app):
-    app = start_app(battery=100, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=100, ac_input_w=400, port_power={"ac": 100})
 
     app.advance(60)
 
@@ -264,7 +264,7 @@ def run_through_an_outage(app) -> None:
 
 def test_a_registered_notifier_receives_every_alert(start_app):
     notifier = RecordingNotifier()
-    app = start_app(battery=22, ac_input_w=400, loads={"ac": 100}, notifiers=[notifier])
+    app = start_app(battery=22, ac_input_w=400, port_power={"ac": 100}, notifiers=[notifier])
 
     run_through_an_outage(app)
     feed = app.alerts()  # also lets the app finish handling the last Reading
@@ -275,7 +275,7 @@ def test_a_registered_notifier_receives_every_alert(start_app):
 
 
 def test_alerts_arrive_over_the_websocket(start_app):
-    app = start_app(battery=80, ac_input_w=400, loads={"ac": 100})
+    app = start_app(battery=80, ac_input_w=400, port_power={"ac": 100})
 
     with app.live() as ws:
         next_snapshot(ws, online)
@@ -294,7 +294,7 @@ def test_alerts_arrive_over_the_websocket(start_app):
 
 
 def test_the_feed_survives_a_restart_without_repeating_active_alerts(start_app):
-    app = start_app(battery=19, loads={"ac": 100})  # outage, low battery
+    app = start_app(battery=19, port_power={"ac": 100})  # outage, low battery
     app.advance(30)
     assert kinds(app.alerts()) == ["mains-lost", "low-battery"]
 

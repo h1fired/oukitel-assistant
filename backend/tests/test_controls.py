@@ -46,7 +46,7 @@ def test_an_unguarded_control_applies_directly(start_app):
 
 
 def test_turning_a_port_off_without_confirmation_is_refused_and_nothing_is_written(start_app):
-    app = start_app(loads={"ac": 96})
+    app = start_app(port_power={"ac": 96})
 
     res = app.control("acPort", False)
 
@@ -61,7 +61,7 @@ def test_turning_a_port_off_without_confirmation_is_refused_and_nothing_is_writt
 
 
 def test_a_confirmed_port_off_is_applied_and_shows_in_the_next_snapshot(start_app):
-    app = start_app(loads={"ac": 96, "usb1": 5})
+    app = start_app(port_power={"ac": 96, "usb1": 5})
 
     with app.live() as ws:
         next_snapshot(ws, online)
@@ -77,7 +77,7 @@ def test_a_confirmed_port_off_is_applied_and_shows_in_the_next_snapshot(start_ap
 
 
 def test_turning_a_port_on_needs_no_confirmation(start_app):
-    app = start_app(loads={"dc": 12}, ports_on={"dc": False})
+    app = start_app(port_power={"dc": 12}, ports_on={"dc": False})
 
     res = app.control("dcPort", True)
 
@@ -109,7 +109,7 @@ def test_the_ac_charge_limit_applies_directly(start_app):
 
 def test_a_write_the_station_does_not_apply_is_reported_as_failed(start_app):
     # The Station acknowledges the write but its Telemetry never shows the change.
-    app = start_app(loads={"ac": 96}, rejects_writes=True)
+    app = start_app(port_power={"ac": 96}, rejects_writes=True)
 
     res = app.control_while_time_passes("acPort", False, confirmed=True)
 
