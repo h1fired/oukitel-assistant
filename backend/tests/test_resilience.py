@@ -88,3 +88,16 @@ def test_a_station_that_moved_to_another_address_is_found_by_mac_and_remembered(
     app.station.discoverable = False  # after a restart it must connect to the remembered address
     app.restart()
     assert app.snapshot()["connection"] == "online"
+
+
+def test_a_rejected_key_is_refreshed_through_the_cloud_account_and_remembered(start_app):
+    app = start_app()
+    app.advance(600)
+
+    app.script(lambda s: s.rotate_key("bmV3LWtleQ=="))
+
+    assert app.snapshot()["connection"] == "online"
+
+    app.station.cloud_available = False  # after a restart it must use the remembered key
+    app.restart()
+    assert app.snapshot()["connection"] == "online"

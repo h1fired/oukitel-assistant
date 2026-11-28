@@ -17,7 +17,15 @@ from dataclasses import replace
 from typing import Protocol
 
 from .clock import Clock
-from .gateway import GatewayError, StationGateway, StationLink, StationRef, StationUnreachableError
+from .gateway import (
+    GatewayError,
+    StationGateway,
+    StationKeyRejectedError,
+    StationLink,
+    StationRef,
+    StationUnreachableError,
+)
+from .settings import CloudAccount
 from .snapshot import Reconnect
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,6 +45,10 @@ class StationRegistry(Protocol):
     """Where what the Reconnector learns about a Station is remembered (the Settings store)."""
 
     def set_station_host(self, station_id: str, host: str) -> None: ...
+
+    def set_station_key(self, station_id: str, key: str) -> None: ...
+
+    def cloud_account(self) -> CloudAccount | None: ...
 
 
 class Reconnector:
@@ -71,6 +83,12 @@ class Reconnector:
                 link = await self._gateway.open_link(station)
             except asyncio.CancelledError:
                 raise
+            except StationKeyRejectedError:
+                _LOGGER.info("station %s refused its key", station.id)
+                refreshed = await self._refresh_key(station)
+                if refreshed is not None:
+                    station = refreshed
+                    continue
             except StationUnreachableError as e:
                 _LOGGER.info("station %s: nothing answers at %s (%s)", station.id, station.host, e)
                 moved = await self._rediscover(station)
@@ -99,6 +117,22 @@ class Reconnector:
         _LOGGER.info("station %s: found at %s (was %s)", station.id, host, station.host)
         self._registry.set_station_host(station.id, host)
         return replace(station, host=host)
+
+    async def _refresh_key(self, station: StationRef) -> StationRef | None:
+        """The Station with a new key from the Cloud Account, if that gives one; else None."""
+        account = self._registry.cloud_account()
+        if account is None:
+            return None
+        try:
+            key = await self._gateway.fetch_key(account.region, account.email, account.password, station)
+        except GatewayError as e:
+            _LOGGER.warning("station %s: cannot refresh the key (%s)", station.id, e)
+            return None
+        if key == station.key:
+            return None
+        _LOGGER.info("station %s: got a new key from the Cloud Account", station.id)
+        self._registry.set_station_key(station.id, key)
+        return replace(station, key=key)
 
     async def _pause(self) -> None:
         delay = retry_delay(self._failures)

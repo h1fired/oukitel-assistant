@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import random
 from collections.abc import AsyncIterator, Mapping
+from dataclasses import replace
 
 from . import tags
 from .clock import Clock
@@ -28,6 +29,7 @@ from .gateway import (
     CloudStation,
     CloudUnavailableError,
     Readings,
+    StationKeyRejectedError,
     StationRef,
     StationUnreachableError,
 )
@@ -92,6 +94,7 @@ class SimulatedStation:
         self.other_cloud_stations = other_cloud_stations
         self.discoverable = discoverable
         self.reachable = True
+        self._key = key  # what the Station itself accepts
         self.temp_c = temp_c
         self.output_voltage = output_voltage
         self.cloud_available = cloud_available
@@ -129,13 +132,24 @@ class SimulatedStation:
             raise CloudUnavailableError(f"no Station {station.id} on the Cloud Account")
         return {tags.TEMPERATURE: round(self.temp_c), tags.OUTPUT_VOLTAGE: self.output_voltage}
 
+    async def fetch_key(self, region: str, email: str, password: str, station: StationRef) -> str:
+        if not self.cloud_available:
+            raise CloudUnavailableError("the cloud is not answering")
+        if self.cloud_password is not None and password != self.cloud_password:
+            raise CloudAuthError("wrong email or password")
+        if station.id != self.station_id:
+            raise CloudUnavailableError(f"no Station {station.id} on the Cloud Account")
+        return self.cloud_station.key
+
     async def discover(self, mac: str) -> str | None:
         found = self.reachable and self.discoverable and mac == self.cloud_station.mac
         return self.host if found else None
 
     async def open_link(self, station: StationRef) -> _SimulatedLink:
-        if not self.reachable or station.host != self.host or station.key != self.cloud_station.key:
+        if not self.reachable or station.host != self.host:
             raise StationUnreachableError(f"no Station answered at {station.host}")
+        if station.key != self._key:
+            raise StationKeyRejectedError(f"the Station at {station.host} refused the key")
         link = _SimulatedLink(self)
         self._links.add(link)
         link.deliver(self._telemetry())  # a Station reports everything right after connect
@@ -200,6 +214,14 @@ class SimulatedStation:
     def move_to(self, host: str) -> None:
         """Give the Station a new LAN address (as a DHCP change would), dropping its links."""
         self.host = host
+        self.drop_link()
+
+    def rotate_key(self, key: str, *, cloud_knows: bool = True) -> None:
+        """Give the Station a new key (as re-binding it would), dropping its links. The cloud
+        hands out the new key unless ``cloud_knows`` is False."""
+        self._key = key
+        if cloud_knows:
+            self.cloud_station = replace(self.cloud_station, key=key)
         self.drop_link()
 
     def set_situation(self, name: str) -> None:
