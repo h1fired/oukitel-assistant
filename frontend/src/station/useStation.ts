@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { Alert, ServerMessage, StationSnapshot } from "./types";
+import type { Alert, AutomationRun, ServerMessage, StationSnapshot } from "./types";
 
 /** State of the browser's live link to the dashboard server (not the Station's own connection). */
 export type LiveLink = "connecting" | "live" | "reconnecting";
@@ -20,12 +20,13 @@ function liveUrl(): string {
  * becomes visible again or the network comes back (laptop wake, server restart). The server
  * sends the full current snapshot on every connect, so nothing needs to be replayed.
  *
- * Alerts arrive over the same socket as they are raised or end; the recent-Alerts feed is
- * fetched once per Station after every connect to catch up on what happened meanwhile.
+ * Alerts and Automation runs arrive over the same socket; their recent feeds are fetched once
+ * per Station after every connect to catch up on what happened meanwhile.
  */
-export function useStation(): { station: StationSnapshot | null; link: LiveLink; alerts: Alert[] } {
+export function useStation(): { station: StationSnapshot | null; link: LiveLink; alerts: Alert[]; runs: AutomationRun[] } {
   const [stations, setStations] = useState<Record<string, StationSnapshot>>({});
   const [alerts, setAlerts] = useState<Record<number, Alert>>({});
+  const [runs, setRuns] = useState<Record<string, Record<number, AutomationRun>>>({});
   const [link, setLink] = useState<LiveLink>("connecting");
 
   useEffect(() => {
@@ -37,8 +38,12 @@ export function useStation(): { station: StationSnapshot | null; link: LiveLink;
 
     const fetchFeed = (stationId: string) => {
       feedsFetched.add(stationId);
-      api.alerts(stationId).then(
-        (res) => !disposed && setAlerts((prev) => mergeAlerts(prev, res.alerts)),
+      Promise.all([api.alerts(stationId), api.automationRuns(stationId)]).then(
+        ([a, r]) => {
+          if (disposed) return;
+          setAlerts((prev) => mergeAlerts(prev, a.alerts));
+          setRuns((prev) => addRuns(prev, stationId, r.runs));
+        },
         () => feedsFetched.delete(stationId), // try again with the next snapshot
       );
     };
@@ -58,6 +63,8 @@ export function useStation(): { station: StationSnapshot | null; link: LiveLink;
           if (!feedsFetched.has(msg.station.id)) fetchFeed(msg.station.id);
         } else if (msg.type === "alert") {
           setAlerts((prev) => mergeAlerts(prev, [msg.alert]));
+        } else if (msg.type === "automation-run") {
+          setRuns((prev) => addRuns(prev, msg.run.stationId, [msg.run]));
         }
       };
       ws.onclose = () => {
@@ -92,7 +99,18 @@ export function useStation(): { station: StationSnapshot | null; link: LiveLink;
   const stationAlerts = Object.values(alerts)
     .filter((a) => a.stationId === station?.id)
     .sort((a, b) => b.at - a.at || b.id - a.id);
-  return { station, link, alerts: stationAlerts };
+  const stationRuns = Object.values((station && runs[station.id]) ?? {}).sort((a, b) => b.at - a.at || b.id - a.id);
+  return { station, link, alerts: stationAlerts, runs: stationRuns };
+}
+
+function addRuns(
+  prev: Record<string, Record<number, AutomationRun>>,
+  stationId: string,
+  incoming: AutomationRun[],
+): Record<string, Record<number, AutomationRun>> {
+  const mine = { ...prev[stationId] };
+  for (const run of incoming) mine[run.id] = run;
+  return { ...prev, [stationId]: mine };
 }
 
 /** Add or update Alerts by id. An Alert that has ended stays ended, whichever copy arrives last. */

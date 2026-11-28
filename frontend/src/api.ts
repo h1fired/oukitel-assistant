@@ -1,5 +1,5 @@
 // REST calls to the backend (`backend/oukitel_assistant/app.py`). Live data goes over /ws instead.
-import type { Alert, DemoState, EnergyDays, History } from "./station/types";
+import type { Alert, Automation, AutomationInput, AutomationRun, DemoState, EnergyDays, History } from "./station/types";
 
 /** Where a Cloud Account lives: the vendor cloud has one server per region. */
 export const REGIONS = ["EU", "US", "CN"] as const;
@@ -94,12 +94,16 @@ function isRefusal(data: unknown): data is Refusal {
   return typeof detail?.code === "string";
 }
 
-async function call<T>(path: string, init?: { method?: "POST" | "PUT"; body: unknown }): Promise<T> {
+async function call<T>(path: string, init?: { method?: "POST" | "PUT" | "DELETE"; body?: unknown }): Promise<T> {
   let res: Response;
   try {
     res = await fetch(
       path,
-      init && { method: init.method ?? "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(init.body) },
+      init && {
+        method: init.method ?? "POST",
+        headers: init.body === undefined ? undefined : { "Content-Type": "application/json" },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      },
     );
   } catch {
     throw new ApiError("network", "The dashboard server can't be reached.");
@@ -112,6 +116,8 @@ async function call<T>(path: string, init?: { method?: "POST" | "PUT"; body: unk
   }
   return data as T;
 }
+
+const stationPath = (stationId: string) => `/api/stations/${encodeURIComponent(stationId)}`;
 
 export const api = {
   app: () => call<AppState>("/api/app"),
@@ -134,6 +140,20 @@ export const api = {
   /** Fails with ApiError "confirmation-required" (409) for an unconfirmed Guarded Control. */
   control: (stationId: string, body: { control: string; value: unknown; confirmed?: boolean }) =>
     call<ControlResult>(`/api/stations/${encodeURIComponent(stationId)}/controls`, { body }),
+  automations: (stationId: string) =>
+    call<{ paused: boolean; automations: Automation[] }>(`${stationPath(stationId)}/automations`),
+  /** Fails with "confirmation-required" (409) for an enabled Automation that can turn a Port off,
+   * unless `confirmed`; with "invalid-automation" naming its `field` when something is wrong. */
+  createAutomation: (stationId: string, body: AutomationInput & { confirmed?: boolean }) =>
+    call<{ automation: Automation }>(`${stationPath(stationId)}/automations`, { body }),
+  updateAutomation: (stationId: string, id: number, body: AutomationInput & { confirmed?: boolean }) =>
+    call<{ automation: Automation }>(`${stationPath(stationId)}/automations/${id}`, { method: "PUT", body }),
+  deleteAutomation: (stationId: string, id: number) =>
+    call<null>(`${stationPath(stationId)}/automations/${id}`, { method: "DELETE" }),
+  pauseAutomations: (stationId: string, paused: boolean) =>
+    call<{ paused: boolean }>(`${stationPath(stationId)}/automations-paused`, { method: "PUT", body: { paused } }),
+  /** Recent Automation runs, newest first. */
+  automationRuns: (stationId: string) => call<{ runs: AutomationRun[] }>(`${stationPath(stationId)}/automation-runs`),
   /** Demo mode only. */
   demo: () => call<DemoState>("/api/demo"),
   pickSituation: (situation: string) => call<DemoState>("/api/demo/situation", { method: "PUT", body: { situation } }),

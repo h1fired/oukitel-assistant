@@ -89,6 +89,7 @@ def to_json(a: Automation) -> dict[str, Any]:
 def run_json(r: AutomationRun) -> dict[str, Any]:
     return {
         "id": r.id,
+        "stationId": r.station_id,
         "automationId": r.automation_id,
         "name": r.name,
         "at": round(r.at * 1000),

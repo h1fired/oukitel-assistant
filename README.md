@@ -35,6 +35,16 @@ demo Station is remembered in `data/demo.sqlite` (delete it to see the wizard ag
 situations (charging, outage, ...) can be picked on the main screen. Other flags: `--port`,
 `--host`, `--data-dir` (default `data/`), `--no-build`.
 
+## Automations
+
+The clock button in the header opens the Automations panel: rules the dashboard runs on its own
+— when something happens (a time, the battery crossing a level, mains power lost or restored, a
+Port idling), and optional conditions hold, change one or more Controls (AC/DC on or off, AC
+charging speed, LED). Templates cover night charging, saving battery in an outage, an output
+schedule and turning an idle Port off. They run only while the dashboard is running; a trigger
+missed while it was off shows up as skipped in "Recent events". See
+[ADR 0002](docs/adr/0002-automations-fire-on-events-not-enforce-state.md).
+
 ## Develop
 
 - Backend tests (API-seam tests plus the vendored protocol tests): `cd backend && uv run pytest`

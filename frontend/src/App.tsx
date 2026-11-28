@@ -1,4 +1,6 @@
 import { useCallback, useState } from "react";
+import { AutomationsButton } from "./automations/AutomationsButton";
+import { AutomationsPanel } from "./automations/AutomationsPanel";
 import { AlertBanner } from "./components/AlertBanner";
 import { AlertFeed } from "./components/AlertFeed";
 import { ConfirmDialog } from "./components/ConfirmDialog";
@@ -26,7 +28,7 @@ import { useNow } from "./useNow";
 
 /** The main screen (prototype Variant A, "Power flow"). */
 export function App() {
-  const { station, link, alerts } = useStation();
+  const { station, link, alerts, runs } = useStation();
   const [theme, toggleTheme] = useTheme();
   const history = useHistory(station?.id);
   const today = history.week?.at(-1);
@@ -38,6 +40,8 @@ export function App() {
   const controls = useControls(station);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const [automationsOpen, setAutomationsOpen] = useState(false);
+  const closeAutomations = useCallback(() => setAutomationsOpen(false), []);
 
   return (
     <main className="screen">
@@ -52,6 +56,7 @@ export function App() {
         <div className="header-actions">
           <StatusPill link={link} station={station} now={now} />
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
+          {station && <AutomationsButton onClick={() => setAutomationsOpen(true)} />}
           <SettingsButton onClick={() => setSettingsOpen(true)} />
         </div>
       </header>
@@ -99,10 +104,11 @@ export function App() {
 
       {station && <StationSettings station={station} enabled={live} busy={controls.busy} onChange={controls.change} />}
 
-      {station && <AlertFeed alerts={alerts} now={now} />}
+      {station && <AlertFeed alerts={alerts} runs={runs} now={now} />}
 
       {controls.asking && <ConfirmDialog request={controls.asking} onConfirm={controls.confirm} onCancel={controls.cancel} />}
       {settingsOpen && <SettingsPanel stationId={station?.id} onClose={closeSettings} />}
+      {automationsOpen && station && <AutomationsPanel station={station} onClose={closeAutomations} />}
       <FeedbackToast feedback={controls.feedback} onDismiss={controls.dismiss} />
     </main>
   );
