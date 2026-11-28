@@ -178,7 +178,20 @@ class AlertsEngine:
                 self._mains_lost = False
                 self._end("mains-lost", now)
                 self._raise("mains-restored", now, active=False)
+        if snap.connection == "online":  # battery rules need a fresh level
+            self._check_low_battery(snap, now)
         self._schedule(now)
+
+    def _check_low_battery(self, snap: StationSnapshot, now: float) -> None:
+        threshold = self._low_battery_pct()
+        if snap.battery >= threshold + LOW_BATTERY_REARM_PTS:
+            self._low_armed = True
+            self._end("low-battery", now)
+        elif not snap.on_battery:
+            self._end("low-battery", now)
+        elif snap.battery < threshold and self._low_armed:
+            self._low_armed = False
+            self._raise("low-battery", now, active=True)
 
     def _schedule(self, now: float) -> None:
         """Wake up again when the nearest debounce or silence runs out."""
