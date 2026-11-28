@@ -28,7 +28,8 @@ from .history import HistoryRecorder, HistoryStore
 from .history_api import history_routes
 from .onboarding import Onboarding, OnboardingError
 from .models import model_name
-from .settings import SettingsStore
+from .settings import SettingsStore, StationPreferences
+from .settings_api import settings_routes
 from .simulated import SITUATIONS, SimulatedStation
 from .snapshot import StationSnapshot, to_json
 from .supervisor import StationSupervisor
@@ -71,7 +72,15 @@ def create_app(
             await old_recorder.stop()
         if (old_engine := alert_engines.pop(station.id, None)) is not None:
             await old_engine.stop()
-        sup = StationSupervisor(station, gateway, clock, app.state.settings, cloud=cloud_poller(station))
+        store: SettingsStore = app.state.settings
+        sup = StationSupervisor(
+            station,
+            gateway,
+            clock,
+            store,
+            cloud=CloudReadingsPoller(gateway, clock, store.cloud_account),
+            preferences=store.preferences(station.id),
+        )
         engine = AlertsEngine(
             station.id, clock, app.state.alerts, channels, lambda: settings().preferences(station.id).low_battery_pct
         )
@@ -86,11 +95,10 @@ def create_app(
         broadcast(sup.snapshot)
         engine.observe(sup.snapshot)
 
-    def cloud_poller(station: StationRef) -> CloudReadingsPoller | None:
-        store: SettingsStore = app.state.settings
-        if not store.preferences(station.id).cloud_readings:
-            return None
-        return CloudReadingsPoller(gateway, clock, store.cloud_account)
+    async def station_settings_changed(station: StationRef, prefs: StationPreferences) -> None:
+        if (sup := supervisors.get(station.id)) is not None:
+            sup.rename(station.name)
+            sup.set_preferences(prefs)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -190,6 +198,7 @@ def create_app(
             raise HTTPException(e.status, detail={"code": e.code, "message": e.message}) from None
         return {"control": body.control, "value": body.value, "confirmed": confirmed}
 
+    app.include_router(settings_routes(settings, station_settings_changed))
     app.include_router(history_routes(clock, lambda station_id: station_id in supervisors))
 
     if demo:

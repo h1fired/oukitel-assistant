@@ -5,8 +5,10 @@ derives the Station snapshot from it (with the Station's Model) and publishes ev
 later). A Station that stays connected but sends no Telemetry for ``STALE_AFTER_S`` is marked
 stale (the link is up, the Station is silent), as opposed to offline (no link). Whenever there is
 no link, the ``Reconnector`` gets it back (backoff, rediscovery, key refresh). When given a
-``CloudReadingsPoller`` it also folds in the cloud-only Readings it fetches; that polling runs
-independently of the link. It executes Controls and confirms them (see ``apply_control``).
+``CloudReadingsPoller`` it also folds in the cloud-only Readings it fetches, while the Station's
+preferences allow it; that polling runs independently of the link. The Station's preferences
+(capacity, low-battery threshold, cloud fetching) and its name can change while it runs
+(``set_preferences``, ``rename``). It executes Controls and confirms them (see ``apply_control``).
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from .controls import ControlError, plan
 from .gateway import GatewayError, StationGateway, StationLink, StationRef
 from .models import model_for
 from .reconnect import Reconnector, StationRegistry
+from .settings import StationPreferences
 from .snapshot import (
     Reconnect,
     StationSnapshot,
@@ -54,15 +57,19 @@ class StationSupervisor:
         gateway: StationGateway,
         clock: Clock,
         registry: StationRegistry,
-        cloud: CloudReadingsPoller | None = None,  # None: cloud fetching is off for this Station
+        cloud: CloudReadingsPoller | None = None,  # None: no cloud fetching at all
+        preferences: StationPreferences = StationPreferences(),
     ) -> None:
         self._station = station
         self._cloud = cloud
+        self._prefs = preferences
+        self._cloud_task: asyncio.Task[None] | None = None
+        self._started = False
         self._gateway = gateway
         self._clock = clock
         self._model = model_for(station.product_key)
         self._state = StationState()
-        self._snapshot = derive(station, self._model, self._state)
+        self._snapshot = self._derive(self._state)
         self._listeners: list[Listener] = []
         self._link: StationLink | None = None
         self._tasks: list[asyncio.Task[None]] = []
@@ -81,18 +88,34 @@ class StationSupervisor:
         return lambda: self._listeners.remove(listener)
 
     def credentials_changed(self) -> None:
-        """The Cloud Account credentials were updated; if the Station needs them, use them now."""
+        """The Cloud Account credentials were updated; if the Station needs them, use them now,
+        and fetch the cloud-only Readings with them right away."""
         self._reconnector.credentials_changed()
+        if self._cloud_task is not None:
+            self._sync_cloud_polling(restart=True)
+
+    def rename(self, name: str) -> None:
+        """The owner renamed the Station; the next snapshot carries the new name."""
+        self._station = replace(self._station, name=name)
+        self._apply(self._state)
+
+    def set_preferences(self, prefs: StationPreferences) -> None:
+        """New preferences take effect at once: the snapshot is derived again with them, and
+        cloud fetching starts (with a fetch right away) or stops (its Readings are dropped)."""
+        self._prefs = prefs
+        self._sync_cloud_polling()
+        self._apply(self._state)
 
     async def start(self) -> None:
         self._tasks = [
             asyncio.create_task(self._keep_link(), name=f"link:{self._station.id}"),
             asyncio.create_task(self._watch_staleness(), name=f"staleness:{self._station.id}"),
         ]
-        if self._cloud is not None:
-            self._tasks.append(asyncio.create_task(self._poll_cloud(self._cloud), name=f"cloud:{self._station.id}"))
+        self._started = True
+        self._sync_cloud_polling()
 
     async def stop(self) -> None:
+        self._started = False
         for task in self._tasks:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -101,7 +124,8 @@ class StationSupervisor:
     async def _keep_link(self) -> None:
         """Connect, fold Telemetry into the state until the link drops, and start over."""
         while True:
-            self._station, self._link = await self._reconnector.connect(self._station)
+            station, self._link = await self._reconnector.connect(self._station)
+            self._station = replace(station, name=self._station.name)  # renamed meanwhile?
             self._apply(link_up(self._state, self._clock.now(), STALE_AFTER_S))
             try:
                 async for readings in self._link.readings():
@@ -194,6 +218,19 @@ class StationSupervisor:
                 outcome.set_result(False)
             elif state.connection == "online" and _same(state.readings.get(tag), raw):
                 outcome.set_result(True)
+    def _sync_cloud_polling(self, *, restart: bool = False) -> None:
+        """Run the cloud poller exactly when it should run; ``restart`` starts it over."""
+        wanted = self._started and self._cloud is not None and self._prefs.cloud_readings
+        if self._cloud_task is not None and (restart or not wanted):
+            self._cloud_task.cancel()  # stop() awaits it with the other tasks
+            self._cloud_task = None
+            if not wanted:
+                self._state = replace(self._state, cloud_readings={}, cloud_update=0.0)
+        if wanted and self._cloud_task is None and self._cloud is not None:
+            self._tasks = [t for t in self._tasks if not t.done()]
+            self._cloud_task = asyncio.create_task(self._poll_cloud(self._cloud), name=f"cloud:{self._station.id}")
+            self._tasks.append(self._cloud_task)
+
     async def _poll_cloud(self, cloud: CloudReadingsPoller) -> None:
         await cloud.run(
             self._station,
@@ -206,12 +243,21 @@ class StationSupervisor:
         self._state = state
         if state.connection == "online":
             self._went_online.set()
-        snapshot = derive(self._station, self._model, state)
+        snapshot = self._derive(state)
         if snapshot == self._snapshot:
             return
         self._snapshot = snapshot
         for listener in list(self._listeners):
             listener(snapshot)
+
+    def _derive(self, state: StationState) -> StationSnapshot:
+        return derive(
+            self._station,
+            self._model,
+            state,
+            capacity_wh=self._prefs.capacity_wh,
+            low_battery_pct=self._prefs.low_battery_pct,
+        )
 
 
 def _same(reported: object, raw: object) -> bool:
