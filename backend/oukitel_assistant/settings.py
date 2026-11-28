@@ -25,6 +25,7 @@ class CloudAccount:
 class StationPreferences:
     cloud_readings: bool = True  # fetch the cloud-only Readings (temperature, output voltage)
     low_battery_pct: float = DEFAULT_LOW_BATTERY_PCT  # below this on battery: the low-battery Alert
+    capacity_wh: float | None = None  # battery capacity for runtime estimates; None: the Model's
 
 
 class SettingsStore:
@@ -58,6 +59,10 @@ class SettingsStore:
         with self._db:
             self._db.execute("UPDATE stations SET host = ? WHERE id = ?", (host, station_id))
 
+    def rename_station(self, station_id: str, name: str) -> None:
+        with self._db:
+            self._db.execute("UPDATE stations SET name = ? WHERE id = ?", (name, station_id))
+
     def set_station_key(self, station_id: str, key: str) -> None:
         """Remember a registered Station's new key."""
         with self._db:
@@ -66,21 +71,24 @@ class SettingsStore:
     def preferences(self, station_id: str) -> StationPreferences:
         """The Station's preferences; the defaults until any are saved."""
         row = self._db.execute(
-            "SELECT cloud_readings, low_battery_pct FROM station_preferences WHERE station_id = ?", (station_id,)
+            "SELECT cloud_readings, low_battery_pct, capacity_wh FROM station_preferences WHERE station_id = ?",
+            (station_id,),
         ).fetchone()
         if not row:
             return StationPreferences()
-        return StationPreferences(cloud_readings=bool(row[0]), low_battery_pct=row[1])
+        return StationPreferences(cloud_readings=bool(row[0]), low_battery_pct=row[1], capacity_wh=row[2])
 
     def save_preferences(self, station_id: str, prefs: StationPreferences) -> None:
         with self._db:
             self._db.execute(
                 """
-                INSERT INTO station_preferences (station_id, cloud_readings, low_battery_pct) VALUES (?, ?, ?)
+                INSERT INTO station_preferences (station_id, cloud_readings, low_battery_pct, capacity_wh)
+                VALUES (?, ?, ?, ?)
                 ON CONFLICT (station_id) DO UPDATE SET
-                    cloud_readings = excluded.cloud_readings, low_battery_pct = excluded.low_battery_pct
+                    cloud_readings = excluded.cloud_readings, low_battery_pct = excluded.low_battery_pct,
+                    capacity_wh = excluded.capacity_wh
                 """,
-                (station_id, int(prefs.cloud_readings), prefs.low_battery_pct),
+                (station_id, int(prefs.cloud_readings), prefs.low_battery_pct, prefs.capacity_wh),
             )
 
     def cloud_account(self) -> CloudAccount | None:

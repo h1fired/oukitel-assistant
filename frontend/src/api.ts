@@ -32,11 +32,42 @@ export interface ControlResult {
   confirmed: boolean;
 }
 
-/** A failed call. `code` is stable (e.g. "wrong-credentials"); `message` is the server's English text. */
+/** The owner's settings for one Station (`GET /api/settings`). */
+export interface StationSettings {
+  id: string;
+  name: string;
+  model: string;
+  /** Battery capacity used by runtime estimates: the owner's, or else the Model's. */
+  capacityWh: number;
+  modelCapacityWh: number;
+  /** Below this % on battery: "Low battery" status and the low-battery Alert. */
+  lowBatteryPct: number;
+  /** Fetch the cloud-only Readings (temperature, output voltage) every 5 minutes. */
+  cloudReadings: boolean;
+}
+
+export interface Settings {
+  /** The stored Cloud Account; its password never leaves the server. */
+  cloudAccount: { region: Region; email: string } | null;
+  stations: StationSettings[];
+}
+
+/** What to change for one Station; fields left out stay. `capacityWh: null` = the Model's. */
+export interface StationSettingsChange {
+  id: string;
+  name?: string;
+  capacityWh?: number | null;
+  lowBatteryPct?: number;
+  cloudReadings?: boolean;
+}
+
+/** A failed call. `code` is stable (e.g. "wrong-credentials"); `message` is the server's English text;
+ * `field` names the offending input of an "invalid-setting". */
 export class ApiError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    readonly field?: string,
   ) {
     super(message);
   }
@@ -55,7 +86,9 @@ async function call<T>(path: string, init?: { method?: "POST" | "PUT"; body: unk
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const detail = data?.detail;
-    if (detail && typeof detail.code === "string") throw new ApiError(detail.code, String(detail.message ?? ""));
+    if (detail && typeof detail.code === "string") {
+      throw new ApiError(detail.code, String(detail.message ?? ""), typeof detail.field === "string" ? detail.field : undefined);
+    }
     throw new ApiError(`http-${res.status}`, "");
   }
   return data as T;
@@ -72,7 +105,11 @@ export const api = {
   energy: (stationId: string, days = 7) => call<EnergyDays>(`/api/stations/${encodeURIComponent(stationId)}/energy?days=${days}`),
   /** Recent Alerts, newest first. */
   alerts: (stationId: string) => call<{ alerts: Alert[] }>(`/api/stations/${encodeURIComponent(stationId)}/alerts`),
-  /** New Cloud Account credentials, checked by logging in; the Station retries with them at once. */
+  settings: () => call<Settings>("/api/settings"),
+  /** All or nothing; an invalid value fails with ApiError "invalid-setting" naming its `field`. */
+  saveSettings: (stations: StationSettingsChange[]) => call<Settings>("/api/settings", { method: "PUT", body: { stations } }),
+  /** New Cloud Account credentials, checked by logging in; the Station retries with them at once.
+   * Fails with "station-not-on-account" when the account doesn't hold the Station. */
   updateCloudAccount: (body: { region: Region; email: string; password: string }) =>
     call<{ cloudAccount: { region: Region; email: string } }>("/api/settings/cloud-account", { method: "PUT", body }),
   /** Fails with ApiError "confirmation-required" (409) for an unconfirmed Guarded Control. */

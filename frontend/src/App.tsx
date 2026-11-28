@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react";
 import { AlertBanner } from "./components/AlertBanner";
 import { AlertFeed } from "./components/AlertFeed";
 import { ConfirmDialog } from "./components/ConfirmDialog";
@@ -14,6 +15,8 @@ import { copy } from "./copy";
 import { fmtKWh, fmtW } from "./format";
 import { HistoryCard } from "./history/HistoryCard";
 import { useHistory } from "./history/useHistory";
+import { SettingsButton } from "./settings/SettingsButton";
+import { SettingsPanel } from "./settings/SettingsPanel";
 import { useControls } from "./station/useControls";
 import { useStation } from "./station/useStation";
 import { isLive, toneOf } from "./station/view";
@@ -33,6 +36,8 @@ export function App() {
   const tone = toneOf(link, station);
   const watts = (w: number) => (live ? fmtW(w) : "–");
   const controls = useControls(station);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   return (
     <main className="screen">
@@ -47,6 +52,7 @@ export function App() {
         <div className="header-actions">
           <StatusPill link={link} station={station} now={now} />
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
+          <SettingsButton onClick={() => setSettingsOpen(true)} />
         </div>
       </header>
 
@@ -96,6 +102,7 @@ export function App() {
       {station && <AlertFeed alerts={alerts} now={now} />}
 
       {controls.asking && <ConfirmDialog request={controls.asking} onConfirm={controls.confirm} onCancel={controls.cancel} />}
+      {settingsOpen && <SettingsPanel stationId={station?.id} onClose={closeSettings} />}
       <FeedbackToast feedback={controls.feedback} onDismiss={controls.dismiss} />
     </main>
   );

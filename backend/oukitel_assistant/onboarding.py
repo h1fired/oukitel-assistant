@@ -5,6 +5,7 @@
    MAC unless a host is given, check that it answers, register it and start supervising it.
 
 Calling ``add_station`` again for the same Station updates it (e.g. a new friendly name).
+Later, ``change_cloud_account`` replaces the stored Cloud Account (from the settings panel).
 """
 
 from __future__ import annotations
@@ -57,6 +58,23 @@ class Onboarding:
         stations = await self._login(account)
         self._settings.save_cloud_account(account)  # kept to refresh the Station key later
         return stations
+
+    async def change_cloud_account(
+        self, region: str, email: str, password: str, registered: list[StationRef]
+    ) -> CloudAccount:
+        """Check new credentials by logging in and store them, as long as the account still holds
+        every ``registered`` Station (otherwise their keys could no longer be refreshed)."""
+        account = CloudAccount(region=region, email=email, password=password)
+        on_account = {s.id for s in await self._login(account)}
+        missing = [s.name for s in registered if s.id not in on_account]
+        if missing:
+            raise OnboardingError(
+                409,
+                "station-not-on-account",
+                f"{', '.join(missing)} is not on this Cloud Account. Sign in with the account it is bound to.",
+            )
+        self._settings.save_cloud_account(account)
+        return account
 
     async def add_station(self, station_id: str | None, name: str | None, host: str | None) -> StationRef:
         cloud = self._pick(self._known_cloud_stations(), station_id)

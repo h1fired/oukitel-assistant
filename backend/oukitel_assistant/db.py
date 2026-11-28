@@ -78,6 +78,11 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (station_id, day, channel)
     ) WITHOUT ROWID;
     """,
+    # 5. Settings panel (ticket #11): the owner's battery capacity for the Station, overriding
+    #    the Model's default (NULL: use the Model's).
+    """
+    ALTER TABLE station_preferences ADD COLUMN capacity_wh REAL;
+    """,
 ]
 
 
