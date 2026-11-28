@@ -90,3 +90,19 @@ async def test_cloud_readings_are_only_the_cloud_only_tags(home):
 async def test_cloud_readings_with_a_wrong_password_are_a_cloud_auth_error(home):
     with pytest.raises(CloudAuthError):
         await gateway_for(home).cloud_readings("EU", home.email, "wrong", station_ref(home))
+
+
+async def test_discover_finds_the_station_by_mac(home):
+    assert await gateway_for(home).discover(MAC) == home.host
+
+
+async def test_discover_matches_the_mac_whatever_its_case(home):
+    assert await gateway_for(home).discover(MAC.upper()) == home.host
+
+
+async def test_discover_returns_none_when_no_station_with_that_mac_answers(home):
+    gateway = gateway_for(home)
+
+    assert await gateway.discover("0123456789ab") is None
+    home.discoverable = False
+    assert await gateway.discover(MAC) is None

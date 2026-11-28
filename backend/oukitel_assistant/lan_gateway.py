@@ -70,6 +70,51 @@ class LanGateway:
         self._discovery_timeout = discovery_timeout
         self._cloud_base_urls = dict(cloud_base_urls or {})
 
+    # ---- LAN discovery ---------------------------------------------------
+    async def discover(self, mac: str) -> str | None:
+        """Broadcast the discovery probe a few times; the Station with ``mac`` answers with its IP.
+
+        Same exchange as the vendored ``async_discover``, but sent to every local network's
+        broadcast address (a Windows PC often has virtual adapters besides the home network)
+        and to the configured targets in tests.
+        """
+        loop = asyncio.get_running_loop()
+        found: asyncio.Future[str] = loop.create_future()
+        targets = self._discovery_targets if self._discovery_targets is not None else broadcast_targets()
+        _LOGGER.info("Looking for station %s on the LAN (UDP %d to %s)", mac.lower(), self._discovery_port, ", ".join(targets))
+        started = time.monotonic()
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.bind(("", 0))
+            transport, _ = await loop.create_datagram_endpoint(lambda: _DiscoveryProtocol(mac, found), sock=sock)
+        except OSError as e:
+            sock.close()
+            _LOGGER.warning("Cannot look for station %s: %s", mac, e)
+            return None
+        probe = build_frame(1000, DISCOVERY_PROBE_CMD)
+        try:
+            for _ in range(3):  # UDP gets lost: send the probe again a couple of times
+                for target in targets:
+                    try:
+                        transport.sendto(probe, (target, self._discovery_port))
+                    except OSError as e:  # e.g. a network that just went away
+                        _LOGGER.debug("discovery probe to %s failed: %s", target, e)
+                with contextlib.suppress(TimeoutError):
+                    host = await asyncio.wait_for(asyncio.shield(found), self._discovery_timeout / 3)
+                    _LOGGER.info("Found station %s at %s (%.1f s)", mac.lower(), host, time.monotonic() - started)
+                    return host
+            _LOGGER.warning(
+                "Station %s did not answer the discovery probe within %.0f s. It must be on, on the same "
+                "network, and the firewall must let UDP replies from port %d in.",
+                mac.lower(),
+                self._discovery_timeout,
+                self._discovery_port,
+            )
+            return None
+        finally:
+            transport.close()
+
     # ---- Cloud Account ---------------------------------------------------
     async def login(self, region: str, email: str, password: str) -> list[CloudStation]:
         async def run(cloud: OukitelCloud) -> list[CloudStation]:
@@ -158,3 +203,15 @@ class _Cloud(OukitelCloud):
     @property
     def base(self) -> str:
         return self._base_override or super().base
+
+
+def broadcast_targets() -> list[str]:
+    """Where the discovery probe goes: the vendored targets (global broadcast and the default
+    network's /24) plus the /24 broadcast address of every other local IPv4 address."""
+    targets = _broadcast_targets()
+    with contextlib.suppress(OSError):
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = str(info[4][0])
+            if not ip.startswith(("127.", "169.254.")):
+                targets.append(ip.rsplit(".", 1)[0] + ".255")
+    return list(dict.fromkeys(targets))
