@@ -13,10 +13,12 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 from .clock import Clock
 from .db import open_database
 from .gateway import StationGateway, StationRef
+from .simulated import SITUATIONS, SimulatedStation
 from .snapshot import StationSnapshot, to_json
 from .supervisor import StationSupervisor
 
@@ -28,7 +30,9 @@ def create_app(
     db_path: Path,
     stations: Sequence[StationRef],
     frontend_dist: Path | None = None,
+    demo_station: SimulatedStation | None = None,
 ) -> FastAPI:
+    """``demo_station`` turns on demo mode: its situations can then be picked over the API."""
     supervisors = {s.id: StationSupervisor(s, gateway, clock) for s in stations}
 
     @contextlib.asynccontextmanager
@@ -52,6 +56,9 @@ def create_app(
         if sup is None:
             raise HTTPException(status_code=404, detail="Unknown Station")
         return to_json(sup.snapshot)
+
+    if demo_station is not None:
+        _add_demo_api(app, demo_station)
 
     @app.websocket("/ws")
     async def live(ws: WebSocket) -> None:
@@ -85,3 +92,24 @@ def create_app(
         app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="frontend")
 
     return app
+
+
+class SituationChoice(BaseModel):
+    situation: str
+
+
+def _add_demo_api(app: FastAPI, station: SimulatedStation) -> None:
+    def demo_state() -> dict:
+        return {"situation": station.situation, "situations": list(SITUATIONS)}
+
+    @app.get("/api/demo")
+    async def demo() -> dict:
+        """Demo mode: the Simulated Station's situations and the one picked last."""
+        return demo_state()
+
+    @app.put("/api/demo/situation")
+    async def pick_situation(choice: SituationChoice) -> dict:
+        if choice.situation not in SITUATIONS:
+            raise HTTPException(status_code=422, detail=f"Unknown situation {choice.situation!r}")
+        station.set_situation(choice.situation)
+        return demo_state()

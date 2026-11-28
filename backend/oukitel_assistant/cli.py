@@ -2,7 +2,8 @@
 
     uv run --project backend oukitel-assistant --demo
 
-``--demo`` wires the app with the Simulated Station. Without it the app would talk to a real
+``--demo`` wires the app with the Simulated Station; its situations (charging, outage, ...) can
+be picked on the main screen. Without it the app would talk to a real
 Station over the LAN, which arrives with the onboarding and LAN gateway tickets.
 """
 
@@ -46,13 +47,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"No built frontend in {dist}; the API runs without the UI.", file=sys.stderr)
 
     clock = SystemClock()
-    station = SimulatedStation(clock, battery=62, ac_input_w=420, loads={"ac": 150, "usb1": 10, "typec1": 20}, load_jitter_w=40)
+    station = SimulatedStation(clock, load_jitter_w=8)
+    station.set_situation("charging")
     app = create_app(
         gateway=station,
         clock=clock,
         db_path=args.data_dir / "demo.sqlite",
         stations=[station.ref],
         frontend_dist=dist,
+        demo_station=station,
     )
     print(f"Oukitel Assistant (demo) on http://localhost:{args.port}  (other devices: http://<this-pc-ip>:{args.port})")
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")

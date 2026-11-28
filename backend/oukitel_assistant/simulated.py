@@ -2,9 +2,10 @@
 
 It simulates a P1000E Plus (``p11uve``): it reports the same thing-model tags a real one does
 over the LAN, including its firmware quirks (remaining time pinned to 5940, no temperature).
-It produces believable Telemetry on the injected Clock and is scriptable: tests (or the demo
-wiring) change its situation with ``update`` and make it report right away with
-``push_reading``. All methods must be called on the event loop the app runs on.
+It produces believable Telemetry on the injected Clock and is scriptable: tests change its
+situation with ``update`` and make it report right away with ``push_reading``; demo mode picks
+one of the ready-made ``SITUATIONS`` with ``set_situation``. All methods must be called on the
+event loop the app runs on.
 """
 
 from __future__ import annotations
@@ -24,6 +25,22 @@ SWITCHABLE = ("ac", "dc")
 AC_VOLTS = 230
 CAR_VOLTS = 12
 UNKNOWN_REMAINING_MIN = 5940  # what p11uve firmware reports instead of a real remaining time
+
+
+def _loads(**watts: float) -> dict[str, float]:
+    return {port: watts.get(port, 0.0) for port in PORT_IDS}
+
+
+# Ready-made situations for demo mode, so every main-screen state can be shown. "stale" keeps
+# whatever is going on and only stops the Telemetry.
+SITUATIONS: dict[str, dict[str, object]] = {
+    "charging": dict(battery=47, ac_input_w=450, dc_input_w=0, loads=_loads(ac=96, usb1=7, typec1=18)),
+    "full": dict(battery=100, ac_input_w=500, dc_input_w=0, loads=_loads(ac=142, usb1=5, typec1=9)),
+    "outage": dict(battery=72, ac_input_w=0, dc_input_w=0, loads=_loads(ac=118, usb1=6, usb2=4, typec1=22, dc=12)),
+    "low-battery": dict(battery=14, ac_input_w=0, dc_input_w=0, loads=_loads(ac=88, usb1=6, typec1=15)),
+    "solar": dict(battery=63, ac_input_w=0, dc_input_w=236, loads=_loads(ac=41, typec1=12)),
+    "stale": dict(silent=True),
+}
 
 
 class SimulatedStation:
@@ -59,6 +76,7 @@ class SimulatedStation:
         self._jitter = load_jitter_w
         self._rng = random.Random(seed)
         self._silent = False
+        self.situation: str | None = None  # the last situation picked with set_situation
         self._links: set[_SimulatedLink] = set()
         self.update(loads=loads or {}, ports_on=ports_on or {})
 
@@ -113,6 +131,17 @@ class SimulatedStation:
         self.update(**situation)  # type: ignore[arg-type]
         for link in list(self._links):
             link.deliver(self._telemetry())
+
+    def set_situation(self, name: str) -> None:
+        """Switch to one of ``SITUATIONS`` and report it right away (unless it is "stale")."""
+        if name not in SITUATIONS:
+            raise ValueError(f"unknown situation {name!r}")
+        self.situation = name
+        situation = SITUATIONS[name]
+        if situation.get("silent"):
+            self.update(silent=True)
+            return
+        self.push_reading(**situation, ports_on={p: True for p in SWITCHABLE}, silent=False)
 
     # ---- internals -------------------------------------------------------
     def _port_w(self, port: str) -> float:

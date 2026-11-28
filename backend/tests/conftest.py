@@ -53,7 +53,7 @@ class Harness:
 def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
     with ExitStack() as stack:
 
-        def start(*, frontend_dist: Path | None = None, **station_state: Any) -> Harness:
+        def start(*, frontend_dist: Path | None = None, demo: bool = True, **station_state: Any) -> Harness:
             clock = FakeClock(START)
             station = SimulatedStation(clock, **station_state)
             app = create_app(
@@ -62,6 +62,7 @@ def start_app(tmp_path) -> Iterator[Callable[..., Harness]]:
                 db_path=tmp_path / "test.sqlite",
                 stations=[station.ref],
                 frontend_dist=frontend_dist,
+                demo_station=station if demo else None,
             )
             client = stack.enter_context(TestClient(app))
             return Harness(client=client, clock=clock, station=station)
