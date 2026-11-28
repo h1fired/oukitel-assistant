@@ -1,7 +1,21 @@
 // Wire contract with the backend (`backend/oukitel_assistant/snapshot.py`, `app.py`).
 // Controls join the snapshot with the Controls ticket.
 
+/** online: Telemetry flows. stale: the link is up but the Station is silent. offline: no link. */
 export type Connection = "online" | "stale" | "offline";
+
+/**
+ * While offline, how getting the link back is going. connecting: an attempt is under way.
+ * waiting: the next attempt is at `retryAt`. needs-login: the Station rejects its key and the
+ * saved Cloud Account couldn't get a working one; the owner has to sign in again.
+ */
+export type ReconnectPhase = "connecting" | "waiting" | "needs-login";
+
+export interface Reconnect {
+  phase: ReconnectPhase;
+  /** ms since epoch of the next attempt; null while one is under way. */
+  retryAt: number | null;
+}
 
 /** Derived by the server, in priority order: no data, low battery, on battery, full, charging, idle. */
 export type Status = "no-data" | "low-battery" | "on-battery" | "full" | "charging" | "idle";
@@ -25,6 +39,8 @@ export interface StationSnapshot {
   name: string;
   model: string;
   connection: Connection;
+  /** null unless offline. */
+  reconnect: Reconnect | null;
   /** ms since epoch of the last Telemetry; 0 = never. */
   lastUpdate: number;
   /** % */

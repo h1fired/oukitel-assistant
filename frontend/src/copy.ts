@@ -1,5 +1,5 @@
 // All user-facing text lives here, so the UI can be translated later.
-import type { PortKind, Status } from "./station/types";
+import type { PortKind, ReconnectPhase, Status } from "./station/types";
 
 export const copy = {
   appName: "Oukitel Assistant",
@@ -74,6 +74,29 @@ export const copy = {
     idle: "Idle",
   } satisfies Record<Status, string>,
   stationOffline: "Station offline",
+  connection: {
+    pill: {
+      connecting: "Connecting to Station…",
+      waiting: "Station offline",
+      "needs-login": "Sign-in needed",
+    } satisfies Record<ReconnectPhase, string>,
+    connecting: "Connecting…",
+    retryingIn: (dur: string) => `Retrying in ${dur}`,
+    signInAgain: "Sign in again",
+    connectingTitle: "Connecting to the Station…",
+    offlineTitle: "Can't reach the Station",
+    offlineBody:
+      "The dashboard keeps trying by itself and finds the Station again if its IP address changed. Check that it is switched on and on the same network as this computer.",
+    staleTitle: "The Station is connected but silent",
+    staleBody: (ago: string) =>
+      `Its last Telemetry arrived ${ago}, so the values shown are old. The Station streams Telemetry only while it has its own internet access.`,
+    reloginTitle: "Sign in to WonderFree again",
+    reloginBody:
+      "The Station rejected its key, and a new one couldn't be fetched with your saved WonderFree login (maybe the password changed). Sign in again to reconnect.",
+    reloginSubmit: "Sign in",
+    reloginBusy: "Signing in…",
+    reloginDone: "Signed in. Reconnecting…",
+  },
   updatedAgo: (ago: string) => `updated ${ago}`,
   lastUpdate: (ago: string) => `Last update ${ago}`,
   fullIn: (approx: string, dur: string) => `Full in ${approx}${dur}`,
@@ -115,6 +138,8 @@ export const copy = {
       "low-battery": "Outage, low battery",
       solar: "Solar charging",
       stale: "Station silent (No data after 2 min)",
+      offline: "Station off the network",
+      relogin: "Key rejected (sign in again)",
     } as Record<string, string>,
   },
   theme: {

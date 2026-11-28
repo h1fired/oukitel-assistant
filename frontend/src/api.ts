@@ -59,6 +59,9 @@ export const api = {
     call<{ stations: CloudStation[] }>("/api/onboarding/cloud-login", { body }),
   addStation: (body: { stationId: string; name?: string; host?: string }) =>
     call<{ station: RegisteredStation }>("/api/onboarding/station", { body }),
+  /** New Cloud Account credentials, checked by logging in; the Station retries with them at once. */
+  updateCloudAccount: (body: { region: Region; email: string; password: string }) =>
+    call<{ cloudAccount: { region: Region; email: string } }>("/api/settings/cloud-account", { method: "PUT", body }),
   /** Demo mode only. */
   demo: () => call<DemoState>("/api/demo"),
   pickSituation: (situation: string) => call<DemoState>("/api/demo/situation", { method: "PUT", body: { situation } }),

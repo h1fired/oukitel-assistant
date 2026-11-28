@@ -1,3 +1,4 @@
+import { ConnectionBanner } from "./components/ConnectionBanner";
 import { DemoBar } from "./components/DemoBar";
 import { FlowDiagram } from "./components/FlowDiagram";
 import { PortCard } from "./components/PortCard";
@@ -37,6 +38,8 @@ export function App() {
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </header>
+
+      <ConnectionBanner link={link} station={station} now={now} />
 
       <section className={`card hero tone-${tone}`}>
         {station ? (
