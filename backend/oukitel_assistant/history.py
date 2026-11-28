@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -24,6 +25,8 @@ from datetime import date, datetime, timedelta, tzinfo
 
 from .clock import Clock
 from .snapshot import StationSnapshot
+
+_LOGGER = logging.getLogger(__name__)
 
 STEP_S = 10
 MINUTE_S = 60
@@ -54,6 +57,19 @@ class Window:
 
 
 @dataclass(frozen=True)
+class Series:
+    """Aligned series for a chart: one entry per sample, None where the Station was not online."""
+
+    step: int  # seconds per sample: STEP_S (raw samples) or MINUTE_S (1-minute aggregates)
+    start: float
+    end: float
+    t: list[int]  # sample start, seconds since epoch
+    input_w: list[float | None]
+    output_w: list[float | None]
+    battery: list[float | None]
+
+
+@dataclass(frozen=True)
 class DayEnergy:
     day: date
     in_kwh: float | None  # None: nothing was recorded that day
@@ -67,6 +83,7 @@ class HistoryStore:
     def __init__(self, db: sqlite3.Connection, local_tz: tzinfo | None = None) -> None:
         self._db = db
         self._tz = local_tz
+        self._pruned_at = 0.0
 
     def local_day(self, t: float) -> date:
         return datetime.fromtimestamp(t, self._tz).date()
@@ -77,7 +94,28 @@ class HistoryStore:
         day = self.local_day(window.start).isoformat()
         energy = {"in": window.input_ws, "out": window.output_ws}
         energy.update({f"port:{p}": ws for p, ws in window.port_ws.items()})
+        minute = window.start // MINUTE_S * MINUTE_S
         with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO history_raw (station_id, t, input_w, output_w, battery) VALUES (?, ?, ?, ?, ?)",
+                (
+                    station_id,
+                    window.start,
+                    window.input_ws / window.online_s,
+                    window.output_ws / window.online_s,
+                    window.battery_s / window.online_s,
+                ),
+            )
+            self._db.execute(
+                """
+                INSERT INTO history_minute (station_id, t, online_s, input_ws, output_ws, battery_s)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (station_id, t) DO UPDATE SET
+                    online_s = online_s + excluded.online_s, input_ws = input_ws + excluded.input_ws,
+                    output_ws = output_ws + excluded.output_ws, battery_s = battery_s + excluded.battery_s
+                """,
+                (station_id, minute, window.online_s, window.input_ws, window.output_ws, window.battery_s),
+            )
             self._db.executemany(
                 """
                 INSERT INTO energy_daily (station_id, day, channel, wh) VALUES (?, ?, ?, ?)
@@ -85,6 +123,43 @@ class HistoryStore:
                 """,
                 [(station_id, day, channel, ws / 3600) for channel, ws in energy.items()],
             )
+        if window.start - self._pruned_at >= PRUNE_EVERY_S:
+            self._prune(window.start)
+
+    def _prune(self, now: float) -> None:
+        """Drop samples past their retention. Reads never return them anyway; this keeps the file small."""
+        with self._db:
+            self._db.execute("DELETE FROM history_raw WHERE t < ?", (now - RAW_KEEP_S,))
+            self._db.execute("DELETE FROM history_minute WHERE t < ?", (now - MINUTE_KEEP_S,))
+        self._pruned_at = now
+
+    def series(self, station_id: str, start: float, end: float, now: float) -> Series:
+        """Samples that began in [start, end): raw ones when the range is at most a day and
+        still within their retention, 1-minute aggregates otherwise."""
+        if end - start <= DAY_S and start >= now - RAW_KEEP_S:
+            step = STEP_S
+            rows = self._db.execute(
+                """
+                SELECT t, input_w, output_w, battery FROM history_raw
+                WHERE station_id = ? AND t >= ? AND t < ? ORDER BY t
+                """,
+                (station_id, start, end),
+            ).fetchall()
+        else:
+            step = MINUTE_S
+            rows = self._db.execute(
+                """
+                SELECT t, input_ws / online_s, output_ws / online_s, battery_s / online_s FROM history_minute
+                WHERE station_id = ? AND t >= ? AND t < ? ORDER BY t
+                """,
+                (station_id, max(start, now - MINUTE_KEEP_S), end),
+            ).fetchall()
+        series = Series(step, start, end, [], [], [], [])
+        for t, input_w, output_w, battery in rows:
+            if series.t and t - series.t[-1] > step:  # the Station was not online in between
+                _append(series, series.t[-1] + step, None, None, None)
+            _append(series, t, round(input_w, 1), round(output_w, 1), round(battery, 1))
+        return series
 
     def energy(self, station_id: str, days: int, now: float) -> list[DayEnergy]:
         """Daily Energy for the last ``days`` local days, oldest first, ending today."""
@@ -106,6 +181,13 @@ class HistoryStore:
             ports = {c.removeprefix("port:"): wh / 1000 for c, wh in t.items() if c.startswith("port:")}
             out.append(DayEnergy(day, t.get("in", 0) / 1000, t.get("out", 0) / 1000, ports))
         return out
+
+
+def _append(s: Series, t: int, input_w: float | None, output_w: float | None, battery: float | None) -> None:
+    s.t.append(t)
+    s.input_w.append(input_w)
+    s.output_w.append(output_w)
+    s.battery.append(battery)
 
 
 class HistoryRecorder:
@@ -151,7 +233,10 @@ class HistoryRecorder:
             await self._clock.sleep(start + STEP_S - now)
             self._integrate(start + STEP_S)
             window, self._window = self._window, None
-            self._store.record(self._station_id, window)
+            try:
+                self._store.record(self._station_id, window)
+            except sqlite3.Error:  # keep recording; one lost window is a short gap
+                _LOGGER.exception("could not record History of station %s", self._station_id)
 
     def _integrate(self, until: float) -> None:
         """Add the time from ``_since`` to ``until`` (within the open window) at the current values."""
