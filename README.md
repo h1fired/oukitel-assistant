@@ -18,8 +18,10 @@ uv run --project backend oukitel-assistant --demo
 
 This installs what is missing, builds the frontend when its sources changed, and serves the
 dashboard on `http://localhost:8000` (and `http://<this-pc-ip>:8000` from other devices on the
-network). `--demo` runs against a Simulated Station; it is the only mode until onboarding and the
-LAN gateway land. Other flags: `--port`, `--host`, `--data-dir` (default `data/`), `--no-build`.
+network). `--demo` runs against a Simulated Station; it is the only mode until the LAN gateway
+lands. The first run shows the onboarding wizard against a fake Cloud Account (any email and
+password work); the demo Station is then remembered in `data/demo.sqlite` (delete it to see the
+wizard again). Other flags: `--port`, `--host`, `--data-dir` (default `data/`), `--no-build`.
 
 ## Develop
 
