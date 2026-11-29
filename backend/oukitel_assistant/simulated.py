@@ -129,7 +129,7 @@ class SimulatedStation:
         self._silent = False
         # Station settings, as raw thing-model values
         self._led = 0  # off
-        self._ac_charge_limit = 100
+        self._ac_charging_speed = 100
         self._frequency = 0  # 50 Hz
         self.situation: str | None = None  # the last situation picked with set_situation
         self._links: set[_SimulatedLink] = set()
@@ -295,8 +295,8 @@ class SimulatedStation:
                 self._on[port] = bool(value)
         elif tag == tags.LED_MODE:
             self._led = int(value)
-        elif tag == tags.AC_CHARGE_LIMIT:
-            self._ac_charge_limit = int(value)
+        elif tag == tags.AC_CHARGING_SPEED:
+            self._ac_charging_speed = int(value)
         elif tag == tags.OUTPUT_FREQUENCY:
             self._frequency = int(value)
         elif tag == tags.OUTPUT_VOLTAGE:
@@ -348,7 +348,7 @@ class SimulatedStation:
             tags.AC_CHARGING_INPUT: round(min(ac_in, max(0.0, ac_in + dc_in - output))),
             tags.DC_INPUT: round(dc_in),
             tags.LED_MODE: self._led,
-            tags.AC_CHARGE_LIMIT: self._ac_charge_limit,
+            tags.AC_CHARGING_SPEED: self._ac_charging_speed,
             tags.OUTPUT_FREQUENCY: self._frequency,
         }
 

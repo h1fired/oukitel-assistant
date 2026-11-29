@@ -63,8 +63,20 @@ _Avoid_: Log, archive, timeseries
 ### Actions
 
 **Control**:
-A setting on a Station the dashboard can change: switching a Port on or off, output frequency, AC charge limit, LED mode.
+A setting on a Station the dashboard can change: switching a Port on or off, output frequency, output voltage, AC charging speed, LED mode.
 _Avoid_: Command, action, setting
+
+**AC charging speed**:
+The ceiling on how much Power a Station may draw from the grid to charge its battery, as a percentage of its maximum. It limits speed, not how full the battery gets.
+_Avoid_: AC charge limit, charge limit (sounds like a maximum battery level)
+
+**Automation**:
+An owner-defined rule the dashboard runs on its own: when something happens (a time, a battery level, mains lost or restored, a Port going idle), and optional conditions hold, change one or more Controls.
+_Avoid_: Scenario, scene, routine, script
+
+**Automation run**:
+One firing of an Automation and its outcome: done, failed, or skipped.
+_Avoid_: Alert (an Alert is a change in the Station's situation; a run is something the dashboard did), execution, job
 
 **Alert**:
 A noteworthy change in a Station's situation (mains power lost or restored, battery below a threshold, Station offline or stale) that may be delivered to the user.

@@ -109,7 +109,59 @@ export interface Alert {
 }
 
 /** Messages the server pushes over `/ws`. An Alert is sent when raised and again when it ends. */
-export type ServerMessage = { type: "snapshot"; station: StationSnapshot } | { type: "alert"; alert: Alert };
+export type ServerMessage =
+  | { type: "snapshot"; station: StationSnapshot }
+  | { type: "alert"; alert: Alert }
+  | { type: "automation-run"; run: AutomationRun };
+
+/** What fires an Automation (`backend/oukitel_assistant/automations.py`). Days: 0 = Monday … 6 = Sunday. */
+export type Trigger =
+  | { type: "time"; at: string; days?: number[] }
+  | { type: "battery"; direction: "below" | "above"; pct: number }
+  | { type: "mains"; event: "lost" | "restored" }
+  | { type: "idle"; control: string; watts: number; minutes: number };
+
+/** Optional; all must hold for the Automation to act. */
+export interface Conditions {
+  source?: "battery" | "mains";
+  batteryBelow?: number;
+  batteryAbove?: number;
+  window?: { from: string; to: string };
+  days?: number[];
+}
+
+export interface AutomationAction {
+  control: string;
+  value: boolean | number | string;
+}
+
+/** An owner-defined rule: one trigger, optional conditions, one or more Control changes. */
+export interface Automation {
+  id: number;
+  name: string;
+  enabled: boolean;
+  trigger: Trigger;
+  conditions: Conditions;
+  actions: AutomationAction[];
+  /** It can turn a Port off on its own (needed confirmation when enabled). */
+  guarded: boolean;
+}
+
+export type AutomationInput = Omit<Automation, "id" | "guarded">;
+
+export type RunOutcome = "done" | "failed" | "skipped";
+
+/** One firing of an Automation and its outcome. */
+export interface AutomationRun {
+  id: number;
+  stationId: string;
+  automationId: number | null;
+  name: string;
+  /** ms since epoch of the trigger. */
+  at: number;
+  outcome: RunOutcome;
+  detail: string;
+}
 
 /** `GET /api/demo` (demo mode only; 404 otherwise). */
 export interface DemoState {

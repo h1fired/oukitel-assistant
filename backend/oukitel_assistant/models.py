@@ -146,8 +146,8 @@ _SWITCH_CONTROL_IDS = {tags.AC_SWITCH: "acPort", tags.USB_SWITCH: "usbPort", tag
 # Model offers the ones its thing model lists. Output voltage needs none: raw value = volts.
 _FREQUENCY_HZ = {0: 50, 1: 60}
 _LED_MODES = {0: "off", 1: "high", 2: "flash", 3: "sos"}
-# Upstream's AC charge limit slider starts at 3 % (the thing model says 0).
-_AC_CHARGE_LIMIT_FLOOR = 3
+# Upstream's AC charging-speed slider starts at 3 % (the thing model says 0).
+_AC_CHARGING_SPEED_FLOOR = 3
 
 # Knowledge the thing model does not carry. Only p11uve is verified (see the spec).
 _CURATED: dict[str, dict] = {
@@ -220,19 +220,19 @@ def _controls(manifest: ProductManifest, ports: tuple[PortSpec, ...]) -> tuple[C
         reported = tag not in cloud_only
         out.append(ControlSpec(control_id, label, tag, "choice", guard, choices=choices, reported=reported, unit=unit))
 
-    if manifest.has_tag(tags.AC_CHARGE_LIMIT):
-        spec = manifest.tag_spec(tags.AC_CHARGE_LIMIT)
+    if manifest.has_tag(tags.AC_CHARGING_SPEED):
+        spec = manifest.tag_spec(tags.AC_CHARGING_SPEED)
         out.append(
             ControlSpec(
-                "acChargeLimit",
-                "AC charge limit",
-                tags.AC_CHARGE_LIMIT,
+                "acChargingSpeed",
+                "AC charging speed",
+                tags.AC_CHARGING_SPEED,
                 "range",
                 "never",
-                min=max(int(spec.get("min") or 0), _AC_CHARGE_LIMIT_FLOOR),
+                min=max(int(spec.get("min") or 0), _AC_CHARGING_SPEED_FLOOR),
                 max=int(spec.get("max") or 100),
                 step=int(spec.get("step") or 1),
-                reported=tags.AC_CHARGE_LIMIT not in cloud_only,
+                reported=tags.AC_CHARGING_SPEED not in cloud_only,
                 unit="%",
             )
         )

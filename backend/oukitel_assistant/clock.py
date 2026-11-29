@@ -45,6 +45,10 @@ class FakeClock:
         heapq.heappush(self._sleepers, (self._now + max(0.0, seconds), next(self._seq), fut))
         await fut
 
+    def jump(self, seconds: float) -> None:
+        """Move time forward without waking anyone, as while the app is not running."""
+        self._now += seconds
+
     async def advance(self, seconds: float) -> None:
         """Move time forward, waking sleepers in deadline order and letting each one run."""
         target = self._now + seconds

@@ -83,6 +83,32 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE station_preferences ADD COLUMN capacity_wh REAL;
     """,
+    # 6. Automations: the rules (trigger/conditions/actions as JSON), their runs (the newest 500
+    #    per Station are kept), and per-Station state: paused, and when they were last running.
+    """
+    CREATE TABLE automations (
+        id INTEGER PRIMARY KEY,
+        station_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        body TEXT NOT NULL
+    );
+    CREATE TABLE automation_runs (
+        id INTEGER PRIMARY KEY,
+        station_id TEXT NOT NULL,
+        automation_id INTEGER,
+        name TEXT NOT NULL,
+        at REAL NOT NULL,
+        outcome TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX automation_runs_by_station ON automation_runs (station_id, at);
+    CREATE TABLE automation_state (
+        station_id TEXT PRIMARY KEY,
+        paused INTEGER NOT NULL DEFAULT 0,
+        alive_at REAL
+    );
+    """,
 ]
 
 

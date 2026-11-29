@@ -9,14 +9,14 @@ def test_the_snapshot_offers_only_the_controls_the_model_has(start_app):
     controls = app.snapshot()["controls"]
 
     # p11uve has no USB switch: its USB-A and Type-C Ports are always on
-    assert set(controls) == {"acPort", "dcPort", "acChargeLimit", "outputFrequency", "outputVoltage", "led"}
+    assert set(controls) == {"acPort", "dcPort", "acChargingSpeed", "outputFrequency", "outputVoltage", "led"}
     assert controls["acPort"] == {"value": True, "guarded": [False]}  # only turning it off
     assert controls["dcPort"] == {"value": False, "guarded": [False]}
     assert controls["outputFrequency"] == {"value": 50, "options": [50, 60], "guarded": True}
     assert controls["outputVoltage"]["options"] == [100, 110, 120, 220, 230, 240]
     assert controls["outputVoltage"]["guarded"] is True
     assert controls["led"] == {"value": "off", "options": ["off", "high", "flash", "sos"], "guarded": False}
-    assert controls["acChargeLimit"] == {"value": 100, "min": 3, "max": 100, "step": 1, "guarded": False}
+    assert controls["acChargingSpeed"] == {"value": 100, "min": 3, "max": 100, "step": 1, "guarded": False}
 
 
 def test_the_output_voltage_setting_comes_from_the_cloud(start_app):
@@ -100,11 +100,11 @@ def test_changing_the_output_frequency_needs_confirmation(start_app):
     assert app.snapshot()["controls"]["outputFrequency"]["value"] == 60
 
 
-def test_the_ac_charge_limit_applies_directly(start_app):
+def test_the_ac_charging_speed_applies_directly(start_app):
     app = start_app()
 
-    assert app.control("acChargeLimit", 80).status_code == 200
-    assert app.snapshot()["controls"]["acChargeLimit"]["value"] == 80
+    assert app.control("acChargingSpeed", 80).status_code == 200
+    assert app.snapshot()["controls"]["acChargingSpeed"]["value"] == 80
 
 
 def test_a_write_the_station_does_not_apply_is_reported_as_failed(start_app):
@@ -154,8 +154,8 @@ def test_values_the_control_does_not_take_are_refused(start_app):
     app = start_app()
 
     assert app.control("outputFrequency", 55, confirmed=True).json()["detail"]["code"] == "invalid-value"
-    assert app.control("acChargeLimit", 101).status_code == 422
-    assert app.control("acChargeLimit", 2).status_code == 422
+    assert app.control("acChargingSpeed", 101).status_code == 422
+    assert app.control("acChargingSpeed", 2).status_code == 422
     assert app.control("acPort", "off", confirmed=True).status_code == 422
     assert app.control("led", "disco").status_code == 422
 
